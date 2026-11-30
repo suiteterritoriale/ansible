@@ -1,0 +1,188 @@
+// {{ ansible_managed }}
+
+logging {
+  level = "info"
+}
+
+/**********
+* METRICS *
+**********/
+
+prometheus.exporter.unix "default" {
+  include_exporter_metrics = true
+  disable_collectors       = ["mdadm"]
+}
+
+{# A host port without an address is published on every interface, so
+    127.0.0.1 reaches it; an `ip:port` value is scraped as is. #}
+{% macro local_addr(port) %}{{ port if ':' in (port | string) else '127.0.0.1:' ~ port }}{% endmacro %}
+prometheus.scrape "default" {
+  targets = array.concat(
+    prometheus.exporter.unix.default.targets,
+    [
+{% if st_file_scanner_cadvisor_enabled %}
+      { job = "cadvisor", __address__ = "{{ st_file_scanner_cadvisor_port }}" },
+{% endif %}
+    ],
+  )
+  scrape_interval = "10s"
+
+  forward_to = [prometheus.relabel.default.receiver]
+}
+
+// file-scanner exposes one /metrics per process, both scraped on this host and
+// never through the load balancer, which would reach a different host each time:
+//  - the API (st_file_scanner_port): HTTP traffic, sync scans, the clamav
+//    database clamd has loaded, queue state;
+//  - the worker (st_file_scanner_worker_metrics_port, loopback by default):
+//    async scans, downloads, webhook deliveries, dramatiq messages.
+// Both require PROMETHEUS_API_KEY as a bearer token when it is set, and
+// vault_prometheus_api_key is the secret st-cli bootstrap gives to it.
+prometheus.scrape "file_scanner" {
+  targets = [
+    { job = "file-scanner-app", __address__ = "{{ local_addr(st_file_scanner_port) }}" },
+{% if st_file_scanner_worker_metrics_port | length > 0 %}
+    { job = "file-scanner-worker", __address__ = "{{ local_addr(st_file_scanner_worker_metrics_port) }}" },
+{% endif %}
+  ]
+{% if vault_prometheus_api_key is defined %}
+  bearer_token    = {{ vault_prometheus_api_key | to_json }}
+{% endif %}
+  scrape_interval = "30s"
+
+  forward_to = [prometheus.relabel.default.receiver]
+}
+
+// Relabel the 'instance' label to hostname, needed for some exporters
+prometheus.relabel "default" {
+  forward_to = [prometheus.remote_write.default.receiver]
+  rule {
+    target_label = "instance"
+    replacement  = "{{ ansible_fqdn }}"
+  }
+}
+
+prometheus.remote_write "default" {
+  endpoint {
+    url = "{{ st_file_scanner_monitoring_prometheus_url }}"
+  }
+
+  wal {
+    max_keepalive_time = "2h"
+  }
+}
+
+/*******
+* LOGS *
+*******/
+
+// Relabeling rules for journald logs
+loki.relabel "journal_file_scanner" {
+  forward_to = []
+
+  rule {
+    // Extract systemd user unit information into a label
+    source_labels = ["__journal__systemd_user_unit"]
+    target_label  = "user_unit"
+  }
+
+  rule {
+    // Extract log priority into a level label
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+
+  rule {
+    // replace ugly default service_name
+    target_label = "service_name"
+    replacement = "file-scanner"
+  }
+}
+
+// Get logs from journald
+loki.source.journal "file_scanner" {
+  max_age       = "24h0m0s"
+  matches       = "_UID={{ st_file_scanner_uid }}"
+  relabel_rules = loki.relabel.journal_file_scanner.rules
+  forward_to    = [loki.process.default.receiver]
+}
+
+loki.relabel "journal_auth" {
+  forward_to = []
+
+  rule {
+    // Extract systemd unit information into a label
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    // Extract log priority into a level label
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+
+  rule {
+    // Extract the _COMM field into a label
+    source_labels = ["__journal__comm"]
+    target_label  = "comm"
+  }
+
+  rule {
+    // replace ugly default service_name
+    target_label = "service_name"
+    replacement = "auth"
+  }
+}
+
+// Get ssh logs from journald
+loki.source.journal "ssh" {
+  max_age       = "24h0m0s"
+  matches       = "_SYSTEMD_UNIT=ssh.service"
+  relabel_rules = loki.relabel.journal_auth.rules
+  forward_to    = [loki.process.default.receiver]
+}
+
+// Get sudo logs from journald
+loki.source.journal "sudo" {
+  max_age       = "24h0m0s"
+  matches       = "_COMM=sudo"
+  relabel_rules = loki.relabel.journal_auth.rules
+  forward_to    = [loki.process.default.receiver]
+}
+
+// Get logs from AUDITD
+local.file_match "auditd" {
+  path_targets = [
+    {__path__ = "/var/log/audit/audit.log", service_name = "auditd", ignore_older_than = "24h"},
+  ]
+}
+
+loki.source.file "auditd" {
+  targets = local.file_match.auditd.targets
+  forward_to = [loki.process.default.receiver]
+}
+
+loki.process "default" {
+  forward_to = [loki.write.default.receiver]
+
+  // Drop logs >24h ago
+  stage.drop {
+      older_than          = "24h"
+      drop_counter_reason = "too old"
+  }
+
+  // Add the 'instance' label to every log
+  stage.static_labels {
+    values = {
+      "instance" = "{{ ansible_fqdn }}",
+    }
+  }
+}
+
+// Write logs to loki
+loki.write "default" {
+  endpoint {
+    url = "{{ st_file_scanner_monitoring_loki_url }}"
+  }
+}

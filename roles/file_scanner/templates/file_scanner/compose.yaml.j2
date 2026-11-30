@@ -1,5 +1,20 @@
 ---
 {{ ansible_managed | comment }}
+{#- The malware engines this stack deploys, and the DEFAULT_SCANNERS map that
+    names them. An explicit st_file_scanner_default_scanners goes through
+    from_json, so a malformed value fails the render instead of the app boot. #}
+{% set _engines = (['clamav'] if st_file_scanner_clamav_enabled else []) + (['exav'] if st_file_scanner_exav_enabled else []) %}
+{% set _default_scanners = (st_file_scanner_default_scanners | from_json) if st_file_scanner_default_scanners else {'malware': _engines} %}
+{#- Engine wiring shared by the API and the worker. Each item is rendered as a
+    JSON string, which is valid YAML: the JSON map holds ": " and would not
+    survive as a plain scalar. #}
+{% set _engine_env = ['DEFAULT_SCANNERS=' ~ (_default_scanners | to_json)] %}
+{% if st_file_scanner_clamav_enabled %}
+{%   set _engine_env = _engine_env + ['CLAMAV_HOSTS=clamav:3310'] %}
+{% endif %}
+{% if st_file_scanner_exav_enabled %}
+{%   set _engine_env = _engine_env + ['EXAV_HOSTS=exav:3310'] %}
+{% endif %}
 
 name: file-scanner
 services:
@@ -7,19 +22,20 @@ services:
     container_name: file-scanner-app
     image: "{{ st_file_scanner_image }}:{{ st_file_scanner_tag }}"
     env_file: ./env
+    # The engines the role deploys, overriding ./env (see st_file_scanner_env).
+    environment:
+{% for line in _engine_env %}
+      - {{ line | to_json }}
+{% endfor %}
     ports:
       - "{{ st_file_scanner_port }}:8090"
     # No probe here: the image ships one that polls /check on :8090, and podman
     # honours it.
     depends_on:
-      clamav:
+{% for engine in _engines %}
+      {{ engine }}:
         condition: service_healthy
-{% if st_file_scanner_exav_enabled %}
-      # Ordered, NOT gated on health: exav is an optional engine, and a database
-      # it cannot load must not keep the API and the worker from starting.
-      exav:
-        condition: service_started
-{% endif %}
+{% endfor %}
 
   worker:
     container_name: file-scanner-worker
@@ -29,12 +45,15 @@ services:
     # /scan-async: without it jobs sit in the queue and no webhook is delivered.
     command: ["python", "-m", "worker"]
     # Scan scratch: one whole file per in-flight job (MAX_URL_SIZE, 2 GiB), on the
-    # host so it can be sized. 1 x 4 jobs, not upstream's 2 x 8, because clamav
-    # spools the same bytes again. DOWNLOAD_DIR cannot go in ./env: the API shares
-    # it and creates the directory at import time, with no mount for it.
+    # host so it can be sized. 1 x 4 jobs, not upstream's 2 x 8, because each
+    # engine spools the same bytes again. DOWNLOAD_DIR cannot go in ./env: the API
+    # shares it and creates the directory at import time, with no mount for it.
     # WORKER_METRICS_PORT is owned here too: 9191 matches the published port
     # below, 0 turns the endpoint (and its extra process) off.
     environment:
+{% for line in _engine_env %}
+      - {{ line | to_json }}
+{% endfor %}
       - DOWNLOAD_DIR=/downloads
       - WORKER_PROCESSES={{ st_file_scanner_worker_processes }}
       - WORKER_THREADS={{ st_file_scanner_worker_threads }}
@@ -48,14 +67,10 @@ services:
     volumes:
       - ./downloads:/downloads
     depends_on:
-      clamav:
+{% for engine in _engines %}
+      {{ engine }}:
         condition: service_healthy
-{% if st_file_scanner_exav_enabled %}
-      # Ordered, NOT gated on health: exav is an optional engine, and a database
-      # it cannot load must not keep the API and the worker from starting.
-      exav:
-        condition: service_started
-{% endif %}
+{% endfor %}
     # Pings this container's own dramatiq queue. Flaps when every worker thread
     # is busy.
     healthcheck:
@@ -64,13 +79,14 @@ services:
       timeout: 10s
       retries: 3
       start_period: 15s
+{% if st_file_scanner_clamav_enabled %}
 
   clamav:
     container_name: file-scanner-clamav
     image: "{{ st_file_scanner_clamav_image }}:{{ st_file_scanner_clamav_tag }}"
     # clamd/freshclam tuning (st_file_scanner_clamav_env): the image entrypoint
     # applies CLAMD_CONF_<Option>= / FRESHCLAM_CONF_<Option>= lines to
-    # clamd.conf / freshclam.conf at startup. Empty file when unconfigured.
+    # clamd.conf / freshclam.conf at startup.
     env_file: ./clamav_env
     # Signature database (~300 MB, downloaded by freshclam on first start and
     # kept fresh by the daemon) — persisted so restarts don't re-download it.
@@ -85,27 +101,34 @@ services:
       timeout: 5s
       retries: 30
       start_period: 120s
+{% endif %}
 {% if st_file_scanner_exav_enabled %}
 
-  # Second malware engine, clamd protocol on 3310. It scans only once the app
-  # names it in DEFAULT_SCANNERS with EXAV_HOSTS=exav:3310, and it ships no
-  # database: set EXAV_DB_URL, or pay a slow compile of clamav's on every start.
-  # See the role REFERENCE.
+  # clamd protocol on 3310. exav ships no signatures: it pulls the prebuilt
+  # .exavdb at EXAV_DB_URL and hot-reloads it when it changes. The image's own
+  # HEALTHCHECK (`/exav --ping`) passes once that database is loaded.
   exav:
     container_name: file-scanner-exav
     image: "{{ st_file_scanner_exav_image }}:{{ st_file_scanner_exav_tag }}"
     env_file: ./exav_env
+    # Owned here, overriding ./exav_env (see st_file_scanner_exav_env). `$` is
+    # doubled in the URL: compose interpolates it, and a basic-auth password may
+    # hold one. EXAV_SPILL_DIR moves the per-object temp files off the container
+    # layer, onto a host directory that can be sized like downloads/.
+    environment:
+      - {{ ('EXAV_DB_URL=' ~ st_file_scanner_exav_db_url | replace('$', '$$')) | to_json }}
+      - EXAV_WORKERS={{ st_file_scanner_exav_workers }}
+      - EXAV_SIG_DIR=/var/lib/exav
+      - EXAV_SPILL_DIR=/spill
     volumes:
-      - clamav_data:/var/lib/clamav:ro
       - exav_data:/var/lib/exav
-    # Optional engine, hence `service_started` above.
-    depends_on:
-      clamav:
-        condition: service_healthy
+      - ./exav_spill:/spill
 {% endif %}
 
 volumes:
+{% if st_file_scanner_clamav_enabled %}
   clamav_data:
+{% endif %}
 {% if st_file_scanner_exav_enabled %}
   exav_data:
 {% endif %}

@@ -625,8 +625,8 @@ def test_bootstrap_projects_writes_env_blob_and_vault(repo, monkeypatch):
 
 def test_bootstrap_file_scanner_writes_env_blob_and_vault(repo, monkeypatch):
     """Full `bootstrap file-scanner prod` runs the file-scanner questionnaire (no
-    DOMAIN/DB/S3/OIDC prompts): the env blob wires the bundled clamav compose
-    service, refs the external dramatiq broker + the generated webhook signing seed
+    DOMAIN/DB/S3/OIDC prompts): the env blob leaves the engine wiring to the role,
+    refs the external dramatiq broker + the generated webhook signing seed
     and /metrics token as {{ vault_* }}, carries the caller public keys verbatim,
     and skips ALLOWED_URL_HOSTS when left blank. The generated secrets land in
     vault.yml as 32 random bytes base64url (43 chars — a valid Ed25519 seed for
@@ -653,9 +653,10 @@ def test_bootstrap_file_scanner_writes_env_blob_and_vault(repo, monkeypatch):
     # dash-normalised cadvisor toggle (st_file-scanner_* would be an invalid var)
     assert "st_file_scanner_cadvisor_enabled" in body
     assert "st_file-scanner" not in body
-    # fixed wiring to the in-compose clamav service; the broker is external and
-    # can embed a password, so it is routed through the vault like REDIS_URL
-    assert "CLAMAV_HOSTS=clamav:3310" in body
+    # the engines are wired by the role's compose, not the env blob; the broker
+    # is external and can embed a password, so it is routed through the vault
+    # like REDIS_URL
+    assert "CLAMAV_HOSTS" not in body
     assert "WORKER_BROKER_URL={{ vault_worker_broker_url }}" in body
     assert "JWT_ISSUER_KEYS=transfers:pubkeyAAA" in body
     assert "JWT_SIGNING_KEY={{ vault_jwt_signing_key }}" in body

@@ -1,0 +1,29 @@
+---
+minor_changes:
+  - "file_scanner: clamav can be turned off to scan with exav alone. ``st_file_scanner_clamav_enabled``
+    (default ``true``) joins ``st_file_scanner_exav_enabled``, and at least one must be
+    enabled. The role now wires the application to the engines it deploys: ``CLAMAV_HOSTS``,
+    ``EXAV_HOSTS`` and ``DEFAULT_SCANNERS`` are set in the compose ``environment`` of
+    the API and the worker, ``DEFAULT_SCANNERS`` naming every enabled engine unless
+    ``st_file_scanner_default_scanners`` overrides it. The API and the worker wait for
+    every enabled engine to be healthy."
+  - "file_scanner: bump exav to 0.0.3 and size it from the host. ``EXAV_WORKERS`` defaults
+    to the application worker's concurrency (``st_file_scanner_exav_workers``) instead
+    of one per CPU core, and exav spills to a host directory, ``exav_spill/`` under the
+    application directory, instead of the container layer."
+  - "st-cli: the file-scanner env blob no longer carries ``CLAMAV_HOSTS``, which the role
+    now sets itself."
+  - "docs: add a ``file-scanner.config.alloy.j2`` monitoring example that scrapes the API
+    and worker metrics endpoints on each host, with ``vault_prometheus_api_key`` as the
+    bearer token, and ships the ``file-scanner`` user's journal to Loki."
+breaking_changes:
+  - "file_scanner: exav needs ``st_file_scanner_exav_db_url``. An ``EXAV_DB_URL`` line in
+    ``st_file_scanner_exav_env`` is overridden by it, and the deploy fails while it is empty.
+    Move the URL to the new variable. exav 0.0.3 reads database format 5 only: rebuild
+    the ``.exavdb`` with exav 0.0.3 before deploying."
+  - "file_scanner: exav no longer compiles clamav's signatures. The ``clamav_data`` volume
+    is no longer mounted into exav, so ``EXAV_SIG_DIR=/var/lib/clamav`` stops working;
+    use a prebuilt database."
+  - "file_scanner: a ``DEFAULT_SCANNERS``, ``CLAMAV_HOSTS`` or ``EXAV_HOSTS`` line in ``st_file_scanner_env``
+    is now overridden by the role. With exav enabled, ``DEFAULT_SCANNERS`` names it by
+    default: set ``st_file_scanner_default_scanners`` to keep exav deployed but unused."

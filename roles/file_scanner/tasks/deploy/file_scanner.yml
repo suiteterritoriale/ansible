@@ -1,4 +1,15 @@
 ---
+- name: "Check the malware engine settings."
+  ansible.builtin.assert:
+    that:
+      - st_file_scanner_clamav_enabled or st_file_scanner_exav_enabled
+      - not st_file_scanner_exav_enabled or st_file_scanner_exav_db_url | length > 0
+    fail_msg: >-
+      Enable at least one of st_file_scanner_clamav_enabled and st_file_scanner_exav_enabled,
+      and point st_file_scanner_exav_db_url at a prebuilt .exavdb when exav is enabled
+      (an EXAV_DB_URL line in st_file_scanner_exav_env is no longer read).
+    quiet: true
+
 - name: "Create file-scanner application."
   ansible.builtin.import_role:
     name: suitenumerique.st.podman
@@ -10,14 +21,17 @@
     st_podman_application_rollback_enabled: "{{ st_file_scanner_rollback_enabled }}"
     st_podman_application_compose_template: "{{ st_file_scanner_compose_template }}"
     st_podman_application_timeout: "{{ st_file_scanner_timeout }}"
-    # Worker download scratch, owned by the image's distroless uid (see compose).
+    # Worker download scratch and exav spill, owned by the images' distroless
+    # uid (see compose).
     st_podman_application_directories:
       - { name: downloads, container_uid: 65532 }
+      - { name: exav_spill, container_uid: 65532, when: "{{ st_file_scanner_exav_enabled }}" }
     st_podman_application_files:
       - src: "{{ st_file_scanner_env_template }}"
         dest: "env"
       - src: "{{ st_file_scanner_clamav_env_template }}"
         dest: "clamav_env"
+        when: "{{ st_file_scanner_clamav_enabled }}"
       - src: "{{ st_file_scanner_exav_env_template }}"
         dest: "exav_env"
         when: "{{ st_file_scanner_exav_enabled }}"

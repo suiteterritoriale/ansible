@@ -73,7 +73,7 @@ See [roles/alloy/REFERENCE.md](../roles/alloy/REFERENCE.md) for the complete var
 ### Example Configuration Templates
 
 See [examples/monitoring/](99-examples/monitoring/) for Alloy configuration templates
-for Messages and Drive.
+for Messages, Drive and File Scanner.
 
 ## Monitoring Stack Integration
 

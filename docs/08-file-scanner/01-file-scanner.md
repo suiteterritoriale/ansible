@@ -3,8 +3,8 @@
 The `file_scanner` role deploys a
 [file-scanner](https://github.com/suitenumerique/file-scanner) instance for La Suite
 Territoriale. file-scanner is a REST antivirus service: callers submit a file (or a URL
-to download it from) and get back a per-category verdict (`malware` via ClamAV by
-default). Today its only consumer in the suite is
+to download it from) and get back a per-category verdict (`malware` via ClamAV, exav,
+or both). Today its only consumer in the suite is
 [Transfers](../07-transfers/01-transfers.md), which uses it to scan completed uploads
 before allowing downloads.
 
@@ -17,23 +17,23 @@ file-scanner-app    (ghcr.io/suitenumerique/file-scanner)
 file-scanner-worker (ghcr.io/suitenumerique/file-scanner)
   └── python -m worker — dramatiq worker running async scans + webhook delivery
       metrics on port 9191 (published on the host as st_file_scanner_worker_metrics_port)
-file-scanner-clamav (docker.io/clamav/clamav)
+file-scanner-clamav (docker.io/clamav/clamav)   — on by default
   └── clamd on port 3310 (compose-internal only) + freshclam signature updater
-file-scanner-exav   (ghcr.io/sylvinus/exav)   — optional, off by default
-  └── second malware engine, clamd protocol on 3310 (see "Second engine: exav")
+file-scanner-exav   (ghcr.io/sylvinus/exav)     — off by default
+  └── exav on port 3310 (compose-internal only), prebuilt database pulled over HTTPS
 ```
 
-The API, the worker, clamav and — when enabled — exav all run in a single compose
-unit (`/opt/file-scanner/file-scanner`).
-Scans stream to clamd over the network (INSTREAM), so no scanned file travels through
-a shared filesystem: the only volume two containers share is the signature database,
-mounted read-only into exav. The dramatiq broker the API and the worker talk through
+The API, the worker and the enabled engines run in a single compose unit
+(`/opt/file-scanner/file-scanner`); see
+[Malware engines](#malware-engines-clamav-exav-or-both) to run clamav, exav, or both.
+Scans stream to the engines over the network (INSTREAM), so no scanned file travels
+through a shared filesystem, and no volume is shared between containers. The dramatiq broker the API and the worker talk through
 is an **external Redis** (`WORKER_BROKER_URL`), like every other Redis in this
 collection — the upstream `docker-compose.yml` bundles one, this role does not.
 
 > [!NOTE]
 > Redis aside, file-scanner needs no external service: no PostgreSQL, no S3, no IdP,
-> and its ClamAV daemon is bundled in the stack. The service retains no result by
+> and its malware engines are bundled in the stack. The service retains no result by
 > default: a verdict goes to the caller's signed webhook, and the poll store that
 > would keep it stays disabled unless `WORKER_RESULT_TTL` is set. The **broker** is
 > another matter — a queued job's message carries everything the scan needs,
@@ -128,8 +128,8 @@ SSRF bypass is typed, not accepted by pressing Enter. A replay keeps what is com
 | Requirement | Value |
 |-------------|-------|
 | Platform | Debian Trixie |
-| RAM | 3 GB minimum (clamd loads the full signature DB in memory). **exav needs much more**: its own database is ~2.1 GB resident, plus a per-job budget per worker — and compiling that database instead of fetching it spikes ~3.6 GB on every start. Read [Sizing](#sizing-read-the-startup-log) before enabling it: with a prebuilt database an undersized host does not fail, it silently scans less; with local compilation it is OOM-killed on every start instead |
-| Disk | 2 GB for the images + the ClamAV signature volume, **plus transient scan spool, bounded by the worker's concurrency**: the role runs 1 x 4 jobs at once (`st_file_scanner_worker_processes` / `st_file_scanner_worker_threads`, against 2 x 8 upstream) and each holds the downloaded file under `/opt/file-scanner/file-scanner/downloads` while clamd spools the same bytes in its own container — up to ~17 GB with four 2 GiB files in flight, a few hundred MB for ordinary traffic. Raise the two variables only with the disk to back them; the `downloads` directory is a plain host directory, so a separate filesystem mounted at that path keeps the scratch off the system disk. **That bound covers async scans only.** A synchronous `/scan` is an upload: its body spools in the app container's own layer (Starlette's temp file, not `downloads/`) and again in clamd, up to `MAX_UPLOAD_SIZE` (100 MiB) per request, with no concurrency cap on the role's side — the API reads each body whole, so a burst costs RAM at the same rate |
+| RAM | clamav: 3 GB minimum (clamd loads the full signature DB in memory, ~1.5 GB with the OS). exav: its database (~1.1 GiB of address space, ~800 MB resident) plus up to 2 GiB per worker, and an undersized host does not fail, it silently scans less. 8 GiB for exav alone at the default 4 workers, more with clamav next to it: read [Sizing](#sizing-read-the-startup-log) before enabling it |
+| Disk | 2 GB for the images + the ClamAV signature volume, **plus transient scan spool, bounded by the worker's concurrency**: the role runs 1 x 4 jobs at once (`st_file_scanner_worker_processes` / `st_file_scanner_worker_threads`, against 2 x 8 upstream) and each holds the downloaded file under `/opt/file-scanner/file-scanner/downloads` while the engine spools the same bytes again (clamd in its own container, exav under `exav_spill/`) — up to ~17 GB with four 2 GiB files in flight, a few hundred MB for ordinary traffic. Raise the two variables only with the disk to back them; the `downloads` directory is a plain host directory, so a separate filesystem mounted at that path keeps the scratch off the system disk. **That bound covers async scans only.** A synchronous `/scan` is an upload: its body spools in the app container's own layer (Starlette's temp file, not `downloads/`) and again in the engine, up to `MAX_UPLOAD_SIZE` (100 MiB) per request, with no concurrency cap on the role's side — the API reads each body whole, so a burst costs RAM at the same rate |
 | Network | Outbound HTTPS (signature updates + fetching the URLs to scan) |
 | Redis | External Redis 7+, the dramatiq broker (`WORKER_BROKER_URL`) |
 | Database / S3 / IdP | **None** |
@@ -143,12 +143,16 @@ complete variable reference.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `st_file_scanner_enabled` | Enable file-scanner (API + worker + clamav) | `false` |
+| `st_file_scanner_enabled` | Enable file-scanner (API + worker + engines) | `false` |
+| `st_file_scanner_clamav_enabled` | Deploy clamav and scan with it | `true` |
+| `st_file_scanner_exav_enabled` | Deploy exav and scan with it | `false` |
+| `st_file_scanner_exav_db_url` | Prebuilt `.exavdb` exav pulls (required with exav) | _(empty)_ |
+| `st_file_scanner_exav_workers` | exav worker count (`EXAV_WORKERS`) | worker processes x threads |
 | `st_file_scanner_tag` | file-scanner docker image tag | see REFERENCE.md |
 | `st_file_scanner_port` | Host port (maps to the API's uvicorn 8090) | `50800` |
 | `st_file_scanner_uid` | Unix UID for the file-scanner user | `1108` |
 | `st_file_scanner_env` | Environment content (API + worker) | _(empty)_ |
-| `st_file_scanner_clamav_tag` | ClamAV image tag | `1.5.4` |
+| `st_file_scanner_clamav_tag` | ClamAV image tag | see REFERENCE.md |
 | `st_file_scanner_worker_metrics_port` | Host port of the worker metrics endpoint (empty disables it) | `127.0.0.1:50801` |
 | `st_file_scanner_rollback_enabled` | Rollback on failure | `false` |
 
@@ -213,22 +217,15 @@ by publishing it on a public interface. Set `st_file_scanner_worker_metrics_port
 an empty string to turn it off: the role then sets `WORKER_METRICS_PORT=0`, which
 also stops the extra process that serves it.
 
-```alloy
-prometheus.scrape "file_scanner" {
-  targets = [
-    { job = "file-scanner-app", __address__ = "127.0.0.1:50800" },
-    { job = "file-scanner-worker", __address__ = "127.0.0.1:50801" },
-  ]
-  bearer_token    = sys.env("PROMETHEUS_API_KEY")
-  scrape_interval = "15s"
-  forward_to      = [prometheus.remote_write.default.receiver]
-}
-```
-
-`sys.env` reads the Alloy process environment: set `PROMETHEUS_API_KEY` there, for
-example with `Environment=` in a drop-in of the Alloy systemd unit. To keep the key out
-of the environment, write it to a file Alloy can read and use `bearer_token_file`
-instead of `bearer_token`.
+Run [Alloy](../monitoring.md#grafana-alloy) on every file-scanner host and scrape both
+endpoints there, never through the load balancer: a scrape through it reaches a
+different host each time. The example
+[file-scanner.config.alloy.j2](../99-examples/monitoring/file-scanner.config.alloy.j2)
+scrapes the API and the worker on the host, with `vault_prometheus_api_key` (the
+secret `st-cli bootstrap` gives to `PROMETHEUS_API_KEY`) as the bearer token when it is
+defined, and ships the `file-scanner` user's journal to Loki. Pass it to the alloy role
+as `st_alloy_config_template`, with `st_file_scanner_monitoring_prometheus_url` and
+`st_file_scanner_monitoring_loki_url` set.
 
 The worker forks `st_file_scanner_worker_processes` processes and aggregates their
 samples itself (prometheus multiprocess mode, in a directory it wipes at start), so
@@ -255,132 +252,170 @@ before enabling it via the env blob.
 
 On its first start the clamav container downloads the full signature database
 (~300 MB) before reporting healthy, and the API/worker wait for it — allow several
-minutes before the stack settles. The signatures persist in the `clamav_data` volume,
-so restarts and redeploys are fast.
+minutes before the stack settles. exav downloads `st_file_scanner_exav_db_url` the same
+way. The signatures persist in the `clamav_data` and `exav_data` volumes, so restarts
+and redeploys are fast.
 
-## Second engine: exav
+## Malware engines: clamav, exav, or both
 
-[exav](https://exav.org) reads ClamAV's signature formats with its own engine. Set
-`st_file_scanner_exav_enabled: true` and the role adds a `file-scanner-exav`
-container to the same compose unit, on the clamd protocol like clamav.
+Two engines speak the clamd protocol on 3310 inside the compose unit, and each has
+its own toggle:
 
-**Deploying the daemon changes no verdict on its own.** The application only sends
-a file to an engine it is told about, so two keys go in `st_file_scanner_env`:
+| Variable | Default | Deploys |
+|----------|---------|---------|
+| `st_file_scanner_clamav_enabled` | `true` | `file-scanner-clamav`: clamd + freshclam, which keeps its signatures fresh itself |
+| `st_file_scanner_exav_enabled` | `false` | `file-scanner-exav`: [exav](https://exav.org), which reads ClamAV's signature formats with its own engine. It scans archives and files past clamd's 2 GiB ceiling, and costs less memory per database |
 
-```text
-EXAV_HOSTS=exav:3310
-DEFAULT_SCANNERS={"malware": ["clamav", "exav"]}
-```
-
-`DEFAULT_SCANNERS` maps each category to the engines composing it: the value above
-runs both on every scan, `{"malware": ["exav"]}` replaces clamav. A third key,
-`ADVISORY_SCANNERS`, names engines whose detections count but whose incomplete
-scans do not stop a category from being clean — for an engine under evaluation, or
-for clamav next to exav past clamav's 2 GiB ceiling. It is only read by
-file-scanner releases that ship it; older ones ignore it (their settings use
-`extra="ignore"`), so adding it early breaks nothing.
-
-### Signatures: the one thing to decide
-
-exav ships no database and has **no updater of its own** — ClamAV's CDN only serves
-`freshclam`/`cvdupdate`. Two paths:
-
-| | Prebuilt database (default) | Compile locally |
-|---|---|---|
-| Config | `EXAV_DB_URL=https://…/your.exavdb` (+ the default `EXAV_SIG_DIR=/var/lib/exav`) | `EXAV_SIG_DIR=/var/lib/clamav` |
-| Source | a `.exavdb` you build and publish | the files the bundled clamav keeps fresh, mounted read-only |
-| Start cost | seconds | a few minutes **and a ~3.6 GB RAM spike, on every start** |
-| Resident cost | the loaded database — **~2.1 GB** for the full ClamAV set | the same, after the spike |
-| Per-job budget | `EXAV_MAX_PROCESS_BYTES` (2 GiB) × `EXAV_WORKERS` (3), on top of the database | the same |
-
-**Set `EXAV_DB_URL`.** `st_file_scanner_exav_env` is empty by default and the template
-then emits `EXAV_SIG_DIR=/var/lib/exav`, `EXAV_UPDATE_INTERVAL_SECS=300`,
-`EXAV_MAX_SPILL_BYTES=2200M` and `EXAV_MAX_SCAN_SECS=900`. Setting it replaces those,
-so carry them over:
+At least one must be enabled. The role wires the application to what it deploys, in
+the compose `environment` of the API and the worker, which overrides `./env`:
+`CLAMAV_HOSTS=clamav:3310` and `EXAV_HOSTS=exav:3310` for the enabled engines, and
+`DEFAULT_SCANNERS` naming all of them in the `malware` category. So the three setups
+are just toggles:
 
 ```yaml
-st_file_scanner_exav_env: |
-  EXAV_DB_URL=https://static.example.org/exav.exavdb
-  EXAV_SIG_DIR=/var/lib/exav
-  EXAV_UPDATE_INTERVAL_SECS=300
-  EXAV_MAX_SPILL_BYTES=2200M
-  EXAV_MAX_SCAN_SECS=900
+# clamav only (the default)
+st_file_scanner_clamav_enabled: true
+
+# exav only: no clamav container, no clamav_data volume
+st_file_scanner_clamav_enabled: false
+st_file_scanner_exav_enabled: true
+st_file_scanner_exav_db_url: https://static.example.org/exav.exavdb
+
+# both on every scan
+st_file_scanner_exav_enabled: true
+st_file_scanner_exav_db_url: https://static.example.org/exav.exavdb
 ```
 
-Build the file wherever your updater runs
-(`exav -d /var/lib/clamav --build-db exav.exavdb`), publish it on HTTPS behind a
-stable URL that answers `HEAD` with an `ETag`, and the daemon swaps in a changed
-file live (`EXAV_UPDATE_INTERVAL_SECS`). See the upstream
-[Running exav](https://github.com/suitenumerique/file-scanner/blob/main/docs/deployment.md#running-exav)
-guide for the build step.
+The API and the worker wait for every enabled engine to report healthy: the
+application's `/check` answers 200 only when every engine of its default set pings
+back, so a stack with an unanswering engine would not be ready anyway.
 
-Leave it unset and the daemon waits for signatures, then refuses to run rather than
-report real malware as clean:
+`st_file_scanner_default_scanners` overrides the derived map, for an engine deployed
+but not named yet, for instance exav under evaluation next to clamav:
+
+```yaml
+st_file_scanner_exav_enabled: true
+st_file_scanner_exav_db_url: https://static.example.org/exav.exavdb
+st_file_scanner_default_scanners: '{"malware": ["clamav"]}'
+```
+
+`ADVISORY_SCANNERS` stays in `st_file_scanner_env`. It names engines whose detections
+count but whose incomplete scans do not stop a category from being clean, for clamav
+next to exav past clamav's 2 GiB ceiling.
+
+> [!NOTE]
+> Turning clamav off on a running host leaves its `clamav_data` volume behind. Once
+> the redeploy has succeeded, remove it as the `file-scanner` user:
+> `podman volume rm file-scanner_clamav_data`.
+
+### exav signatures
+
+exav ships no database and has **no updater of its own**, ClamAV's CDN only serves
+`freshclam`/`cvdupdate`. The role therefore requires `st_file_scanner_exav_db_url`: the
+URL of a prebuilt `.exavdb` that the daemon downloads at start, re-checks every
+`EXAV_UPDATE_INTERVAL_SECS` (300 s) and swaps in live when it changes. It loads in
+seconds, costing about the size of the file.
+
+Build the file wherever your updater runs, **with the same exav version as the
+daemon**. exav 0.0.3 reads database format 5 only, so a database built by 0.0.2 must be
+rebuilt before the upgrade:
+
+```bash
+exav -d /var/lib/clamav --build-db exav.exavdb
+```
+
+Publish it over HTTPS behind a stable URL that answers `HEAD` with an `ETag` or
+`Last-Modified` header. Basic auth as `user:pass@` works over `https://` only. See the
+upstream
+[Running exav](https://github.com/suitenumerique/file-scanner/blob/main/docs/deployment.md#running-exav)
+guide and the exav [prebuilt database guide](https://exav.org/scanner/guides/prebuilt-database/).
+
+The image declares its own HEALTHCHECK (`/exav --ping`), which passes only once the
+database is loaded. A slow or failed download therefore shows as `unhealthy` in
+`podman ps`, and as a unit that never reaches ready: the first download has to fit in
+`st_file_scanner_timeout`.
+
+> [!NOTE]
+> Earlier releases could also compile clamav's signatures inside exav
+> (`EXAV_SIG_DIR=/var/lib/clamav`). That path is gone: it spiked ~3.6 GB of RAM on
+> every start and tied exav to a running clamav. exav no longer mounts `clamav_data`.
+
+### exav settings
+
+The role sets four keys in the compose `environment` of exav, which override
+`st_file_scanner_exav_env`:
+
+| Key | Value |
+|-----|-------|
+| `EXAV_DB_URL` | `st_file_scanner_exav_db_url` |
+| `EXAV_WORKERS` | `st_file_scanner_exav_workers`: the application worker's concurrency (`st_file_scanner_worker_processes` x `st_file_scanner_worker_threads`, 4 by default) |
+| `EXAV_SIG_DIR` | `/var/lib/exav`, on the `exav_data` volume |
+| `EXAV_SPILL_DIR` | `/spill`, the host directory `/opt/file-scanner/file-scanner/exav_spill` |
+
+exav defaults to one worker per CPU core. The role matches the application worker
+instead: exav is never fed more scans at once, and each worker it does not need only
+divides the memory left for the others.
+
+`st_file_scanner_exav_env` holds the rest. Empty, the template emits:
 
 ```text
-exav: no signature database loaded — refusing to run (it would report real malware
-      as clean). Load signatures with -d/--sig-dir, or pass --allow-no-db …
+EXAV_UPDATE_INTERVAL_SECS=300
+EXAV_MAX_SPILL_BYTES=2200M
+EXAV_MAX_SCAN_SECS=900
 ```
 
-The API and the worker are ordered after exav but **not gated on its health**: it is an
-optional engine, and a database it cannot load must not keep them from starting.
-
-`depends_on` is not the whole story. The image declares its own HEALTHCHECK
-(`/exav --ping`) and podman reports it, so exav has a health status like any other
-container — and `application_execstart.sh` counts them all: the unit reaches `--ready`
-only once exav answers, whatever `depends_on` says. Loading the signatures therefore has
-to fit in `st_file_scanner_timeout`, which is the operational reason to set `EXAV_DB_URL`
-instead of letting it compile clamav's set on every start.
-
-Ordering is not insulation, though: the application's `/check` answers 200 only when
-**every** engine of the default set pings back, so naming exav in `DEFAULT_SCANNERS`
-makes the API container unhealthy — and the systemd unit fail at
-`st_file_scanner_timeout` — for as long as exav cannot answer. Name it there once the
-daemon works, not before.
-
-The compile path is the one to avoid unless the host is sized for it: its spike is
-transient but real, and on a 3 GB host the daemon is OOM-killed (exit 137) on every
-start, which systemd retries in a loop.
+Setting it replaces those three lines, so carry them over. `EXAV_MAX_SCAN_SECS`
+matters most: exav's own default of 120 s cuts a 2 GiB scan short and reports it
+partial. Any other `EXAV_*` option goes there too, see the exav
+[configuration reference](https://exav.org/scanner/reference/configuration/).
 
 ### Sizing: read the startup log
 
-The database is resident, and each worker wants its own scan budget on top. exav does
-not fail when the host cannot back that — it **silently lowers the budget** and says so
-once, at startup:
+exav reads the host's RAM once at startup and splits it. It keeps a third for the
+system, then gives each worker an equal share of the rest, minus the database:
 
 ```text
-exav: per-job memory 2048 MiB x 3 workers exceeds what this host can back;
-      using 256 MiB per job (RAM minus the 2123 MiB shared database)
-exav: extraction budget 1024 MiB exceeds the 256 MiB of address space available;
-      using 128 MiB so a size limit is reported rather than the scan being killed
+per-worker memory = (RAM x 2/3 - database) / EXAV_WORKERS, capped at 2 GiB (EXAV_MAX_PROCESS_BYTES)
 ```
 
-A degraded budget is not a crash, it is a smaller scan: a file whose extraction
-exceeds it comes back with a limit reported — `partial` here, "not scanned" in
-Transfers — instead of being examined. Worse, it defeats the usual reason for adding
-exav: it cannot scan past clamav's 2 GiB ceiling either, so the deployment advertises
-a coverage it does not deliver.
+Workers share the database copy-on-write. With exav 0.0.3, the full ClamAV set takes
+about 1.1 GiB of address space, ~800 MB resident. exav derives its in-scan limits
+from that budget (largest object held whole, extraction total, block cache).
 
-Measured on the full ClamAV set: clamd and the OS hold ~1.5 GB, exav's database 2.1 GB,
-and each worker wants 2 GiB on top. **A 4 GB host leaves ~270 MB for all scans** — far
-too little; **8 GB fits two workers at the default budget.** So check
-`podman logs file-scanner-exav` after the first start, and if you see those lines,
-pick one:
+It does not fail when the host cannot back the 2 GiB default. It **silently lowers the
+budget** and says so once, at startup:
 
-- **give the VM more RAM** — the honest fix if you need to scan large files: the
-  database plus `EXAV_MAX_PROCESS_BYTES` × `EXAV_WORKERS`, plus clamd's own resident
-  set, plus the OS;
-- **lower `EXAV_WORKERS`** so each remaining worker gets a real budget, at the cost of
-  concurrency (scans are queued asynchronously, so this is often the right trade) —
-  but note the ceiling comes from the resident database, not the worker count: on a
-  4 GB host even a single worker stays far below the 2 GiB it asks for;
-- **set `EXAV_MAX_PROCESS_BYTES`** explicitly to what the host can back, which silences
-  the warning without changing what actually happens.
+```text
+exav: per-job memory 2048 MiB x 4 workers exceeds what this host can back;
+      using 1092 MiB per job (RAM minus the 1094 MiB shared database)
+```
 
-The role mounts `clamav_data` read-only into the daemon either way, and gives it a
-writable `exav_data` volume for the downloaded database. The `/exav --ping` check
-passes only once the database is loaded, so a slow or failed load shows as `unhealthy`
-in `podman ps` — and as a unit that never reaches ready.
+A lowered budget is not a crash, it is a smaller scan: a file whose extraction
+exceeds it comes back with a limit reported, `partial` here and "not scanned" in
+Transfers, instead of being examined.
+
+With exav alone and 4 workers, the defaults:
+
+| Host RAM | Per-worker budget | |
+|----------|-------------------|---|
+| 4 GiB | ~400 MiB | too small for large archives: lower `st_file_scanner_exav_workers` to 2 (~818 MiB each, the upstream 4 GiB example) |
+| 8 GiB | ~1.1 GiB | fine for ordinary traffic |
+| 16 GiB | 2 GiB (the cap) | full budget |
+
+**With clamav on the same host, exav cannot see clamd's ~1.5 GB**: it reads the
+machine's RAM, not what is free. Take that off the host RAM in the table above, or
+turn clamav off. Check `podman logs file-scanner-exav` after the first start, and if
+the budget is lower than you need:
+
+- **give the VM more RAM**, the honest fix for scanning large files;
+- **lower `st_file_scanner_exav_workers`** so each remaining worker gets a real budget,
+  at the cost of concurrency. Scans are queued asynchronously, so this is often the
+  right trade;
+- **set `EXAV_MAX_PROCESS_BYTES`** in `st_file_scanner_exav_env` to what the host can
+  back, which silences the warning without changing what actually happens.
+
+A reload of a changed database holds two copies until in-flight scans finish, so keep
+the database size in hand beyond the budget above.
 
 ## clamd size limits
 
@@ -438,10 +473,13 @@ journalctl --user -u file-scanner.service -f
 # Containers (clamav takes a while to turn healthy on first start)
 podman-compose -f /opt/file-scanner/file-scanner/compose.yaml ps
 
+# exav's memory budget, as it computed it at startup
+podman logs file-scanner-exav 2>&1 | grep -E 'per-job|budget'
+
 # Liveness (no auth required)
 curl http://localhost:50800/check
 
 # Scan scratch — empty at rest; a killed worker can leave a partial download
-ls -l /opt/file-scanner/file-scanner/downloads
+ls -l /opt/file-scanner/file-scanner/downloads /opt/file-scanner/file-scanner/exav_spill
 rm -f /opt/file-scanner/file-scanner/downloads/*   # with the unit stopped
 ```
