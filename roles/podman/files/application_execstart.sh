@@ -53,6 +53,8 @@ UNIT_LABEL="suitenumerique.st.unit=${UNIT}"
 # start, probe or not). With a probe, the container is ready only once `healthy`:
 # podman omits the health when it cannot read the healthcheck log, and the container
 # then stays pending.
+# The $p, $i and $t are Go template variables for podman, not shell expansions.
+# shellcheck disable=SC2016
 INSPECT_FORMAT='{{.Name}} {{.State.Status}} {{.State.ExitCode}} '\
 '{{$p := "none"}}{{with .Config.Healthcheck}}{{range $i, $t := .Test}}'\
 '{{if and (eq $i 0) (ne $t "NONE")}}{{$p = "probe"}}{{end}}{{end}}{{end}}{{$p}} '\
