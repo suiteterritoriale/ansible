@@ -10,7 +10,9 @@ minor_changes:
   - "file_scanner: bump exav to 0.0.3 and size it from the host. ``EXAV_WORKERS`` defaults
     to the application worker's concurrency (``st_file_scanner_exav_workers``) instead
     of one per CPU core, and exav spills to a host directory, ``exav_spill/`` under the
-    application directory, instead of the container layer."
+    application directory, instead of the container layer. ``EXAV_LISTEN_HEALTH`` gives
+    the image's ``/exav --ping`` a listener of its own, so busy scan workers no longer
+    make the container unhealthy."
   - "st-cli: the file-scanner env blob no longer carries ``CLAMAV_HOSTS``, which the role
     now sets itself."
   - "docs: add a ``file-scanner.config.alloy.j2`` monitoring example that scrapes the API

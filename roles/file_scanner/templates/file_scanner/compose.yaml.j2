@@ -115,11 +115,15 @@ services:
     # doubled in the URL: compose interpolates it, and a basic-auth password may
     # hold one. EXAV_SPILL_DIR moves the per-object temp files off the container
     # layer, onto a host directory that can be sized like downloads/.
+    # EXAV_LISTEN_HEALTH answers PING without a scan worker, and `/exav --ping`
+    # probes it when set: busy workers no longer fail the health check. It opens
+    # only once the database is loaded, so healthy still means loaded.
     environment:
       - {{ ('EXAV_DB_URL=' ~ st_file_scanner_exav_db_url | replace('$', '$$')) | to_json }}
       - EXAV_WORKERS={{ st_file_scanner_exav_workers }}
       - EXAV_SIG_DIR=/var/lib/exav
       - EXAV_SPILL_DIR=/spill
+      - EXAV_LISTEN_HEALTH=clamd://127.0.0.1:3311
     volumes:
       - exav_data:/var/lib/exav
       - ./exav_spill:/spill

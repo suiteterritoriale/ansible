@@ -129,7 +129,7 @@ SSRF bypass is typed, not accepted by pressing Enter. A replay keeps what is com
 |-------------|-------|
 | Platform | Debian Trixie |
 | RAM | clamav: 3 GB minimum (clamd loads the full signature DB in memory, ~1.5 GB with the OS). exav: its database (~1.1 GiB of address space, ~800 MB resident) plus up to 2 GiB per worker, and an undersized host does not fail, it silently scans less. 8 GiB for exav alone at the default 4 workers, more with clamav next to it: read [Sizing](#sizing-read-the-startup-log) before enabling it |
-| Disk | 2 GB for the images + the ClamAV signature volume, **plus transient scan spool, bounded by the worker's concurrency**: the role runs 1 x 4 jobs at once (`st_file_scanner_worker_processes` / `st_file_scanner_worker_threads`, against 2 x 8 upstream) and each holds the downloaded file under `/opt/file-scanner/file-scanner/downloads` while the engine spools the same bytes again (clamd in its own container, exav under `exav_spill/`) — up to ~17 GB with four 2 GiB files in flight, a few hundred MB for ordinary traffic. Raise the two variables only with the disk to back them; the `downloads` directory is a plain host directory, so a separate filesystem mounted at that path keeps the scratch off the system disk. **That bound covers async scans only.** A synchronous `/scan` is an upload: its body spools in the app container's own layer (Starlette's temp file, not `downloads/`) and again in the engine, up to `MAX_UPLOAD_SIZE` (100 MiB) per request, with no concurrency cap on the role's side — the API reads each body whole, so a burst costs RAM at the same rate |
+| Disk | 2 GB for the images + the signature volumes, **plus transient scan scratch, bounded by the worker's concurrency**: the role runs 1 x 4 jobs at once (`st_file_scanner_worker_processes` / `st_file_scanner_worker_threads`, against 2 x 8 upstream). Each job holds the downloaded file (up to 2 GiB) under `/opt/file-scanner/file-scanner/downloads`, and every enabled engine spools at the same time: clamd up to `StreamMaxLength` (2200M) in its container's storage, exav up to `EXAV_MAX_TOTAL_SPILL_BYTES` (8G by default, per exav worker, for the stream and the archive members it extracts) under `/opt/file-scanner/file-scanner/exav_spill`. With four jobs in flight, the worst case is about 16 GiB with clamav alone, 40 GiB with exav alone and 48 GiB with both; ordinary traffic needs a few hundred MB. Lowering `EXAV_MAX_TOTAL_SPILL_BYTES` in `st_file_scanner_exav_env` shrinks exav's share, but an archive whose extracted members no longer fit then comes back partial. Size each location on its own: `downloads/` and `exav_spill/` are plain host directories under the application directory, so a filesystem mounted at `/opt/file-scanner/file-scanner` (or at each of them) takes both off the system disk, whereas clamd spools in the rootless podman storage of the `file-scanner` user (`~/.local/share/containers`), which neither mount covers. **That bound covers async scans only.** A synchronous `/scan` is an upload, and the API writes the whole body to a temporary file in the app container's storage before it checks anything, the caller's JWT included: `MAX_UPLOAD_SIZE` (100 MiB) rejects a bigger file only once it is written, and caps nothing during the upload. Enforce a body-size limit in front of the API, on the load balancer or reverse proxy, and make it cover chunked requests without `Content-Length` too. Within that limit, the body spools again in each engine and the API reads it whole into RAM, with no concurrency cap on the role's side |
 | Network | Outbound HTTPS (signature updates + fetching the URLs to scan) |
 | Redis | External Redis 7+, the dramatiq broker (`WORKER_BROKER_URL`) |
 | Database / S3 / IdP | **None** |
@@ -342,7 +342,7 @@ database is loaded. A slow or failed download therefore shows as `unhealthy` in
 
 ### exav settings
 
-The role sets four keys in the compose `environment` of exav, which override
+The role sets five keys in the compose `environment` of exav, which override
 `st_file_scanner_exav_env`:
 
 | Key | Value |
@@ -351,6 +351,7 @@ The role sets four keys in the compose `environment` of exav, which override
 | `EXAV_WORKERS` | `st_file_scanner_exav_workers`: the application worker's concurrency (`st_file_scanner_worker_processes` x `st_file_scanner_worker_threads`, 4 by default) |
 | `EXAV_SIG_DIR` | `/var/lib/exav`, on the `exav_data` volume |
 | `EXAV_SPILL_DIR` | `/spill`, the host directory `/opt/file-scanner/file-scanner/exav_spill` |
+| `EXAV_LISTEN_HEALTH` | `clamd://127.0.0.1:3311`, a listener that answers `PING` without waiting for a scan worker. The image's `/exav --ping` probes it, so a daemon whose workers are all busy on long scans is not reported unhealthy. It opens only once the database is loaded |
 
 exav defaults to one worker per CPU core. The role matches the application worker
 instead: exav is never fed more scans at once, and each worker it does not need only

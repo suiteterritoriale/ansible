@@ -154,13 +154,29 @@ loki.source.journal "sudo" {
 // Get logs from AUDITD
 local.file_match "auditd" {
   path_targets = [
-    {__path__ = "/var/log/audit/audit.log", service_name = "auditd", ignore_older_than = "24h"},
+    {__path__ = "/var/log/audit/audit.log", service_name = "auditd"},
   ]
 }
 
 loki.source.file "auditd" {
   targets = local.file_match.auditd.targets
+  forward_to = [loki.process.auditd.receiver]
+}
+
+// Stamp each audit event with its own time, msg=audit(<epoch>.<ms>:<serial>), so
+// the 24h drop in loki.process "default" applies to events read from an old file
+// on the first start, not to the time Alloy read them.
+loki.process "auditd" {
   forward_to = [loki.process.default.receiver]
+
+  stage.regex {
+    expression = "msg=audit\\((?P<audit_time>[0-9]+\\.[0-9]+):"
+  }
+
+  stage.timestamp {
+    source = "audit_time"
+    format = "Unix"
+  }
 }
 
 loki.process "default" {
