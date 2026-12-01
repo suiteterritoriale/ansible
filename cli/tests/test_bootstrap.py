@@ -2004,6 +2004,10 @@ def test_ask_core_transfers_overrides_settings_bucket_and_s3_origin(monkeypatch)
     assert "TRANSFERS_FRONTEND_BACKEND_SERVER=transfers-backend:8000" in frontend
     assert "TRANSFERS_FRONTEND_TRUSTED_PROXIES=private_ranges" in frontend
     assert "TRANSFERS_FRONTEND_S3_ORIGIN=https://s3.fr-par.scw.cloud" in frontend
+    # the Drive origin goes to the frontend CSP connect-src, never to the backend
+    assert answers["TRANSFERS_FRONTEND_DRIVE_ORIGIN"] == "https://drive.example.org"
+    assert "TRANSFERS_FRONTEND_DRIVE_ORIGIN=https://drive.example.org" in frontend
+    assert "TRANSFERS_FRONTEND_DRIVE_ORIGIN" not in body
 
 
 def test_ask_core_transfers_drive_url_optional(monkeypatch):
@@ -2034,6 +2038,7 @@ def test_ask_core_transfers_drive_url_optional(monkeypatch):
     meta = appmeta.load_app("transfers")
     answers = bootstrap._ask_core(meta, AnsibleVaultBackend())
     assert "DRIVE_BASE_URL" not in answers
+    assert "TRANSFERS_FRONTEND_DRIVE_ORIGIN" not in answers
     # file-scanner declined → no SCAN_* keys at all (app keeps its disabled default)
     assert "SCAN_ENABLED" not in answers
     body = envrender.render_env("transfers", "transfers", answers)[
@@ -2041,6 +2046,44 @@ def test_ask_core_transfers_drive_url_optional(monkeypatch):
     ]
     assert "DRIVE_BASE_URL" not in body
     assert "SCAN_ENABLED" not in body and "SCAN_JWT" not in body
+
+
+def test_ask_transfers_drive_adds_the_missing_scheme(monkeypatch):
+    """A DRIVE_BASE_URL without a scheme made the picker popup open relative to
+    transfers and the backend reject Drive imports: it gets https://, and the
+    frontend origin keeps only the scheme and the host."""
+    script_questionary(
+        monkeypatch, [("text", "DRIVE_BASE_URL", "fichiers.example.org/")]
+    )
+    answers: dict = {}
+    bootstrap._ask_transfers_drive(answers)
+    assert answers["DRIVE_BASE_URL"] == "https://fichiers.example.org/"
+    assert answers["TRANSFERS_FRONTEND_DRIVE_ORIGIN"] == "https://fichiers.example.org"
+
+
+def test_ask_transfers_drive_keeps_a_jinja_url(monkeypatch):
+    """A Jinja DRIVE_BASE_URL is kept verbatim; its origin is resolved at deploy."""
+    script_questionary(
+        monkeypatch, [("text", "DRIVE_BASE_URL", "https://{{ st_drive_public_host }}")]
+    )
+    answers: dict = {}
+    bootstrap._ask_transfers_drive(answers)
+    assert answers["DRIVE_BASE_URL"] == "https://{{ st_drive_public_host }}"
+    protocol, host = bootstrap.caddy_s3_parts("https://{{ st_drive_public_host }}")
+    assert "urlsplit('netloc')" in host
+    assert answers["TRANSFERS_FRONTEND_DRIVE_ORIGIN"] == f"{protocol}://{host}"
+
+
+def test_ask_transfers_drive_cleared_drops_the_origin(monkeypatch):
+    """Clearing DRIVE_BASE_URL also drops the derived frontend origin."""
+    script_questionary(monkeypatch, [("text", "DRIVE_BASE_URL", "")])
+    answers = {
+        "DRIVE_BASE_URL": "https://drive.example.org",
+        "TRANSFERS_FRONTEND_DRIVE_ORIGIN": "https://drive.example.org",
+    }
+    bootstrap._ask_transfers_drive(answers)
+    assert "DRIVE_BASE_URL" not in answers
+    assert "TRANSFERS_FRONTEND_DRIVE_ORIGIN" not in answers
 
 
 def test_ask_core_transfers_file_scanner_enabled(monkeypatch):

@@ -1,0 +1,4 @@
+bugfixes:
+  - "st-cli - ``st-cli bootstrap transfers`` adds ``https://`` to a ``DRIVE_BASE_URL`` without a scheme. Without the scheme, the Drive file picker popup opened on a URL relative to transfers and the backend rejected Drive imports. Run ``st-cli upgrade`` to fix an already-bootstrapped unit."
+minor_changes:
+  - "st-cli - ``st-cli bootstrap transfers`` writes ``TRANSFERS_FRONTEND_DRIVE_ORIGIN`` in the frontend env, derived from ``DRIVE_BASE_URL``, so the frontend Caddy CSP allows the Drive origin in ``connect-src``. The transfers images released before the upstream ``fix/drive-csp-origin`` fix ignore it, see the \"Drive integration\" section of ``docs/07-transfers/01-transfers.md``."

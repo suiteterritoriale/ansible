@@ -397,6 +397,34 @@ def _ask_email(answers: dict, backend: SecretBackend, component: str, app: str) 
     )
 
 
+def _ask_transfers_drive(answers: dict) -> None:
+    """Optional Drive integration (file picker) for transfers.
+
+    Left blank, the integration stays off. ``DRIVE_BASE_URL`` must be absolute:
+    without a scheme the picker popup opens relative to transfers ("Page not
+    found") and the backend rejects Drive imports. A scheme-less value, typed or
+    recovered from an older unit, gets ``https://`` with a warning. The frontend
+    Caddy CSP must allow the Drive origin in ``connect-src``, so
+    ``TRANSFERS_FRONTEND_DRIVE_ORIGIN`` is derived from it, like the S3 origin.
+    """
+    _ask_optional(
+        answers,
+        "DRIVE_BASE_URL",
+        "DRIVE_BASE_URL — enable the Drive file picker (optional)",
+    )
+    url = answers.get("DRIVE_BASE_URL")
+    if not url:
+        if answers.pop("TRANSFERS_FRONTEND_DRIVE_ORIGIN", None):
+            _warn_cleared("TRANSFERS_FRONTEND_DRIVE_ORIGIN")
+        return
+    if "{{" not in url and "://" not in url:
+        url = f"https://{url}"
+        ui.warn(f"DRIVE_BASE_URL has no scheme: using {url}.")
+        answers["DRIVE_BASE_URL"] = url
+    protocol, host = caddy_s3_parts(url)
+    answers["TRANSFERS_FRONTEND_DRIVE_ORIGIN"] = f"{protocol}://{host}"
+
+
 def _ask_transfers_scanner(
     answers: dict, backend: SecretBackend, component: str
 ) -> None:
@@ -1187,12 +1215,7 @@ def _ask_core(meta, backend: SecretBackend, answers: dict | None = None) -> dict
         )
 
     if app == "transfers":
-        # Optional Drive integration (file picker). Left unset → integration off.
-        _ask_optional(
-            answers,
-            "DRIVE_BASE_URL",
-            "DRIVE_BASE_URL — enable the Drive file picker (optional)",
-        )
+        _ask_transfers_drive(answers)
 
     if app == "conversations":
         # Albert, Brave, the feature flags and the Docs integration stay hand-written lines.

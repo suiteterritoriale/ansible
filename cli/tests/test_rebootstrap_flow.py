@@ -6,6 +6,7 @@ one was skipped; use `assert not sq.asked(...)` for that.
 
 from __future__ import annotations
 
+import re
 import shutil
 
 import pytest
@@ -536,6 +537,37 @@ def test_transfers_replay_keeps_a_hand_edited_worker_broker_url(repo, monkeypatc
     assert f"WORKER_BROKER_URL={broker}" in vars_path.read_text()
     assert "REDIS_URL={{ vault_redis_url }}" in vars_path.read_text()
     assert (repo / "transfers/prod/transfers/vault.yml").read_bytes() == vault_before
+
+
+def test_transfers_replay_fixes_a_scheme_less_drive_base_url(repo, monkeypatch):
+    """A unit bootstrapped before the fix may carry a DRIVE_BASE_URL without a
+    scheme and no TRANSFERS_FRONTEND_DRIVE_ORIGIN. A silent replay adds the
+    scheme in place and appends the origin to the frontend env."""
+    seed_creds(repo)
+    sq1 = script_questionary(monkeypatch, transfers_first_run_script())
+    bootstrap.bootstrap("transfers", "prod")
+    assert not sq1._scripts, f"unconsumed scripts: {sq1._scripts}"
+
+    vars_path = repo / "transfers/prod/transfers/vars.yml"
+    text = vars_path.read_text()
+    assert "TRANSFERS_FRONTEND_DRIVE_ORIGIN=https://drive.example.org" in text
+    # rewind to the pre-fix shape
+    text = text.replace(
+        "DRIVE_BASE_URL=https://drive.example.org", "DRIVE_BASE_URL=drive.example.org"
+    )
+    text = re.sub(r"\n *TRANSFERS_FRONTEND_DRIVE_ORIGIN=[^\n]*", "", text)
+    vars_path.write_text(text)
+
+    sq2 = accept_defaults(monkeypatch)
+    bootstrap.bootstrap("transfers", "prod", replay=bootstrap.ReplayAction.MODIFY)
+    assert not sq2._scripts, f"unconsumed scripts: {sq2._scripts}"
+
+    data = tree.load_vars("transfers", "prod", "transfers")
+    backend = data["st_transfers_backend_env"]
+    frontend = data["st_transfers_frontend_env"]
+    assert "DRIVE_BASE_URL=https://drive.example.org" in backend
+    assert "DRIVE_BASE_URL=drive.example.org" not in backend
+    assert "TRANSFERS_FRONTEND_DRIVE_ORIGIN=https://drive.example.org" in frontend
 
 
 def test_file_scanner_round_trip_byte_identical(repo, monkeypatch):

@@ -211,6 +211,30 @@ only), which the frontend proxies — behind whatever restriction you put on `/a
 Setting `DRIVE_BASE_URL` (asked optionally at bootstrap) enables the Drive file picker
 so users can attach files straight from their Drive. Left unset, the integration is off.
 
+- `DRIVE_BASE_URL` must be an absolute URL with its scheme, for example
+  `https://drive.example.org`. Without the scheme, the picker popup opens on a URL
+  relative to transfers ("Page not found") and the backend rejects Drive imports.
+  `st-cli bootstrap transfers` adds `https://` to a value without a scheme. The
+  workers read the backend env, so they get the same value.
+- The frontend Caddy sets `TRANSFERS_FRONTEND_DRIVE_ORIGIN` so its
+  Content-Security-Policy allows the Drive origin in `connect-src`. Without it, the
+  picker never receives the chosen files. `st-cli bootstrap transfers` derives it from
+  `DRIVE_BASE_URL` (scheme and host). The transfers images released before the
+  `fix/drive-csp-origin` upstream fix ignore this variable. With those images, add the
+  Drive origin to `TRANSFERS_FRONTEND_S3_ORIGIN` instead, separated by a space
+  (`https://s3.fr-par.scw.cloud https://drive.example.org`), and remove it after the
+  upgrade.
+- The Drive instance must enable its SDK (`SDK_ENABLED`).
+
+To check a deployment:
+
+```sh
+curl -sI https://transfers.example.org/ | grep -io "connect-src[^;]*"     # contains the Drive origin
+curl -s https://transfers.example.org/api/v1.0/config/ | jq .DRIVE.base_url  # starts with https://
+```
+
+A change to `frontend_env` restarts the unit at deploy, so Caddy reads the new value.
+
 ## File scanning / antivirus (optional)
 
 Transfers can submit a completed upload to an external **file-scanner** REST service
