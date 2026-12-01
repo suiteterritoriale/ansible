@@ -50,6 +50,8 @@ services:
     # shares it and creates the directory at import time, with no mount for it.
     # WORKER_METRICS_PORT is owned here too: 9191 matches the published port
     # below, 0 turns the endpoint (and its extra process) off.
+    # WORKER_SCAN_TIME_LIMIT is the wall-clock limit on one scan job, download
+    # included (st_file_scanner_worker_scan_time_limit).
     environment:
 {% for line in _engine_env %}
       - {{ line | to_json }}
@@ -58,6 +60,7 @@ services:
       - WORKER_PROCESSES={{ st_file_scanner_worker_processes }}
       - WORKER_THREADS={{ st_file_scanner_worker_threads }}
       - WORKER_METRICS_PORT={{ '9191' if st_file_scanner_worker_metrics_port | length > 0 else '0' }}
+      - WORKER_SCAN_TIME_LIMIT={{ st_file_scanner_worker_scan_time_limit }}
 {% if st_file_scanner_worker_metrics_port | length > 0 %}
     # Worker metrics (async scans, downloads, webhooks, dramatiq), for a scraper
     # on the host. Plain HTTP behind PROMETHEUS_API_KEY: keep it on loopback.

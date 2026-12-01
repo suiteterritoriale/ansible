@@ -21,7 +21,7 @@ prometheus.scrape "default" {
     prometheus.exporter.unix.default.targets,
     [
 {% if st_file_scanner_cadvisor_enabled %}
-      { job = "cadvisor", __address__ = "{{ st_file_scanner_cadvisor_port }}" },
+      { job = "cadvisor", __address__ = "{{ local_addr(st_file_scanner_cadvisor_port) }}" },
 {% endif %}
     ],
   )

@@ -154,6 +154,7 @@ complete variable reference.
 | `st_file_scanner_env` | Environment content (API + worker) | _(empty)_ |
 | `st_file_scanner_clamav_tag` | ClamAV image tag | see REFERENCE.md |
 | `st_file_scanner_worker_metrics_port` | Host port of the worker metrics endpoint (empty disables it) | `127.0.0.1:50801` |
+| `st_file_scanner_worker_scan_time_limit` | Wall-clock limit on one async scan job (`WORKER_SCAN_TIME_LIMIT`) | `600` |
 | `st_file_scanner_rollback_enabled` | Rollback on failure | `false` |
 
 ## Network & Ports
@@ -362,13 +363,69 @@ divides the memory left for the others.
 ```text
 EXAV_UPDATE_INTERVAL_SECS=300
 EXAV_MAX_SPILL_BYTES=2200M
-EXAV_MAX_SCAN_SECS=900
+EXAV_MAX_SCAN_SECS=270
 ```
 
-Setting it replaces those three lines, so carry them over. `EXAV_MAX_SCAN_SECS`
-matters most: exav's own default of 120 s cuts a 2 GiB scan short and reports it
-partial. Any other `EXAV_*` option goes there too, see the exav
+Setting it replaces those three lines, so carry them over. Any other `EXAV_*` option
+goes there too, see the exav
 [configuration reference](https://exav.org/scanner/reference/configuration/).
+
+### Scan time: the job limit
+
+The worker runs each async scan as one job, download included, within
+`WORKER_SCAN_TIME_LIMIT`, which the role sets from
+`st_file_scanner_worker_scan_time_limit` (600 s by default). Past it, the job is
+interrupted and the caller gets a `scan_time_limit` error, without a retry:
+
+- **during the download**, `error_kind: transient`: a slow source may be faster on
+  a later submission;
+- **once the file is downloaded**, `error_kind: file`: the engines take that long on
+  this file, so a new submission would hit the same limit.
+
+A job interrupted while its result was being delivered is delivered again, so a
+caller can receive the same webhook twice: deduplicate on `job_id`.
+
+The interruption cannot cut a blocking socket read short, so the budgets have to
+fit inside the limit, and each engine's own scan limit has to end the scan before
+its socket timeout, which turns a long scan into a `partial` verdict:
+
+```text
+DOWNLOAD_MAX_SECONDS + engine socket timeout  ≤  WORKER_SCAN_TIME_LIMIT
+engine scan limit                             <  engine socket timeout
+```
+
+| Setting | Where | Default |
+|---------|-------|---------|
+| `WORKER_SCAN_TIME_LIMIT` | `st_file_scanner_worker_scan_time_limit` | 600 s |
+| `DOWNLOAD_MAX_SECONDS` | `st_file_scanner_env` | 300 s |
+| `CLAMAV_TIMEOUT` (clamav socket) | `st_file_scanner_env` | 300 s |
+| `EXAV_TIMEOUT` (exav socket) | `st_file_scanner_env` | `CLAMAV_TIMEOUT` when unset |
+| clamd `MaxScanTime` | `st_file_scanner_clamav_env` | 270 s (`270000`) |
+| `EXAV_MAX_SCAN_SECS` | `st_file_scanner_exav_env` | 270 s |
+
+The worker logs a warning at startup for each engine of the default scanners whose
+budget does not fit. To give slow downloads and scans more time, raise them
+together, for instance for exav alone (files past 2 GiB also need `MAX_URL_SIZE` and
+exav's size limits raised, see [Sizing](#sizing-read-the-startup-log) and the disk row
+of [Prerequisites](#prerequisites)):
+
+```yaml
+st_file_scanner_worker_scan_time_limit: 3600
+st_file_scanner_env: |
+  ...
+  DOWNLOAD_MAX_SECONDS=1500
+  EXAV_TIMEOUT=2000
+st_file_scanner_exav_env: |
+  EXAV_UPDATE_INTERVAL_SECS=300
+  EXAV_MAX_SPILL_BYTES=2200M
+  EXAV_MAX_SCAN_SECS=1900
+```
+
+> [!NOTE]
+> These settings need file-scanner 0.6.0 or later. With 0.5.0, the limit is
+> dramatiq's fixed 600 s, `EXAV_TIMEOUT` does not exist (`CLAMAV_TIMEOUT` is the exav
+> socket timeout), and a job past the limit is retried twice, then dropped with no
+> verdict.
 
 ### Sizing: read the startup log
 
@@ -436,7 +493,7 @@ st_file_scanner_clamav_env: |
   CLAMD_CONF_StreamMaxLength=2200M
   CLAMD_CONF_MaxFileSize=2200M
   CLAMD_CONF_MaxScanSize=2200M
-  CLAMD_CONF_MaxScanTime=900000
+  CLAMD_CONF_MaxScanTime=270000
   CLAMD_CONF_AlertExceedsMax=yes
   FRESHCLAM_CONF_Checks=24
 ```

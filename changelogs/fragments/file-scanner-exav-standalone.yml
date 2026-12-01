@@ -18,6 +18,14 @@ minor_changes:
   - "docs: add a ``file-scanner.config.alloy.j2`` monitoring example that scrapes the API
     and worker metrics endpoints on each host, with ``vault_prometheus_api_key`` as the
     bearer token, and ships the ``file-scanner`` user's journal to Loki."
+  - "file_scanner: bump file-scanner to 0.6.0. ``st_file_scanner_worker_scan_time_limit``
+    (default 600) sets the worker's ``WORKER_SCAN_TIME_LIMIT``, the wall-clock limit on
+    one scan job, download included. A job past it is reported as a ``scan_time_limit``
+    error instead of being retried twice and dropped with no verdict."
+  - "file_scanner: the default scan limits fit the job budget. ``EXAV_MAX_SCAN_SECS``
+    and clamd's ``MaxScanTime`` go from 900 s to 270 s, below the 300 s socket
+    timeout, so a long scan comes back partial. The docs give the budget and how to
+    raise it for larger files, with ``EXAV_TIMEOUT`` for exav."
 breaking_changes:
   - "file_scanner: exav needs ``st_file_scanner_exav_db_url``. An ``EXAV_DB_URL`` line in
     ``st_file_scanner_exav_env`` is overridden by it, and the deploy fails while it is empty.
