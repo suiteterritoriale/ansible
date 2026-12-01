@@ -390,9 +390,17 @@ fit inside the limit, and each engine's own scan limit has to end the scan befor
 its socket timeout, which turns a long scan into a `partial` verdict:
 
 ```text
-DOWNLOAD_MAX_SECONDS + engine socket timeout  ≤  WORKER_SCAN_TIME_LIMIT
-engine scan limit                             <  engine socket timeout
+DOWNLOAD_MAX_SECONDS + engine socket timeout + overhead  ≤  WORKER_SCAN_TIME_LIMIT
+engine scan limit                                       <  engine socket timeout
 ```
+
+The overhead is the rest of the job: decryption of a client-encrypted file, the
+stream to the engines and the delivery of the result. The worker's startup warning
+leaves it out, so keep a margin of your own. The defaults below leave none on the
+socket timeout: 300 + 300 s fill the 600 s limit. In practice the engines' 270 s scan
+limit ends a slow scan 30 s earlier, which is the margin a normal job gets; only an
+engine that stops answering altogether uses the whole socket timeout, and its job
+then ends as a `scan_time_limit` error instead of a `partial` verdict.
 
 | Setting | Where | Default |
 |---------|-------|---------|

@@ -151,7 +151,10 @@ loki.source.journal "sudo" {
   forward_to    = [loki.process.default.receiver]
 }
 
-// Get logs from AUDITD
+// Get logs from AUDITD. The alloy user must be able to read /var/log/audit and
+// audit.log, which auditd writes for root and its log_group only: set log_group in
+// /etc/audit/auditd.conf to a group the alloy user belongs to (or grant it with an
+// ACL), else this source reads nothing.
 local.file_match "auditd" {
   path_targets = [
     {__path__ = "/var/log/audit/audit.log", service_name = "auditd"},
