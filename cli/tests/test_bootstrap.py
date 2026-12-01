@@ -2061,6 +2061,24 @@ def test_ask_transfers_drive_adds_the_missing_scheme(monkeypatch):
     assert answers["TRANSFERS_FRONTEND_DRIVE_ORIGIN"] == "https://fichiers.example.org"
 
 
+@pytest.mark.parametrize(
+    ("typed", "url"),
+    [
+        ("fichiers.{{ domain }}", "https://fichiers.{{ domain }}"),
+        ("{{ drive_url }}", "{{ drive_url }}"),
+    ],
+)
+def test_ask_transfers_drive_scheme_less_shapes(monkeypatch, typed, url):
+    """A templated host gets https://. A lone Jinja expression may already be a
+    full URL: kept."""
+    script_questionary(monkeypatch, [("text", "DRIVE_BASE_URL", typed)])
+    answers: dict = {}
+    bootstrap._ask_transfers_drive(answers)
+    assert answers["DRIVE_BASE_URL"] == url
+    protocol, host = bootstrap.caddy_s3_parts(url)
+    assert answers["TRANSFERS_FRONTEND_DRIVE_ORIGIN"] == f"{protocol}://{host}"
+
+
 def test_ask_transfers_drive_keeps_a_jinja_url(monkeypatch):
     """A Jinja DRIVE_BASE_URL is kept verbatim; its origin is resolved at deploy."""
     script_questionary(

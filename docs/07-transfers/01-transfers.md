@@ -222,8 +222,9 @@ so users can attach files straight from their Drive. Left unset, the integration
   `DRIVE_BASE_URL` (scheme and host). The transfers images released before the
   `fix/drive-csp-origin` upstream fix ignore this variable. With those images, add the
   Drive origin to `TRANSFERS_FRONTEND_S3_ORIGIN` instead, separated by a space
-  (`https://s3.fr-par.scw.cloud https://drive.example.org`), and remove it after the
-  upgrade.
+  (`https://s3.fr-par.scw.cloud https://drive.example.org`). A replay of
+  `st-cli bootstrap transfers` rewrites the first origin from the S3 endpoint and keeps
+  the others. Remove the Drive origin by hand once the transfers image includes the fix.
 - The Drive instance must enable its SDK (`SDK_ENABLED`).
 
 To check a deployment:

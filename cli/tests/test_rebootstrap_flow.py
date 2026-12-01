@@ -542,7 +542,8 @@ def test_transfers_replay_keeps_a_hand_edited_worker_broker_url(repo, monkeypatc
 def test_transfers_replay_fixes_a_scheme_less_drive_base_url(repo, monkeypatch):
     """A unit bootstrapped before the fix may carry a DRIVE_BASE_URL without a
     scheme and no TRANSFERS_FRONTEND_DRIVE_ORIGIN. A silent replay adds the
-    scheme in place and appends the origin to the frontend env."""
+    scheme in place and appends the origin to the frontend env. It keeps the
+    Drive origin the operator appended to TRANSFERS_FRONTEND_S3_ORIGIN."""
     seed_creds(repo)
     sq1 = script_questionary(monkeypatch, transfers_first_run_script())
     bootstrap.bootstrap("transfers", "prod")
@@ -556,6 +557,9 @@ def test_transfers_replay_fixes_a_scheme_less_drive_base_url(repo, monkeypatch):
         "DRIVE_BASE_URL=https://drive.example.org", "DRIVE_BASE_URL=drive.example.org"
     )
     text = re.sub(r"\n *TRANSFERS_FRONTEND_DRIVE_ORIGIN=[^\n]*", "", text)
+    # the operator's workaround for the images that ignore the Drive origin
+    s3 = "TRANSFERS_FRONTEND_S3_ORIGIN=https://s3.fr-par.scw.cloud"
+    text = text.replace(s3, f"{s3} https://drive.example.org")
     vars_path.write_text(text)
 
     sq2 = accept_defaults(monkeypatch)
@@ -568,6 +572,8 @@ def test_transfers_replay_fixes_a_scheme_less_drive_base_url(repo, monkeypatch):
     assert "DRIVE_BASE_URL=https://drive.example.org" in backend
     assert "DRIVE_BASE_URL=drive.example.org" not in backend
     assert "TRANSFERS_FRONTEND_DRIVE_ORIGIN=https://drive.example.org" in frontend
+    # the replay rewrites the S3 origin but keeps the appended Drive origin
+    assert f"{s3} https://drive.example.org\n" in frontend
 
 
 def test_file_scanner_round_trip_byte_identical(repo, monkeypatch):

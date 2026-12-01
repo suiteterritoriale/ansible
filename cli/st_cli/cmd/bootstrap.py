@@ -403,7 +403,9 @@ def _ask_transfers_drive(answers: dict) -> None:
     Left blank, the integration stays off. ``DRIVE_BASE_URL`` must be absolute:
     without a scheme the picker popup opens relative to transfers ("Page not
     found") and the backend rejects Drive imports. A scheme-less value, typed or
-    recovered from an older unit, gets ``https://`` with a warning. The frontend
+    recovered from an older unit, gets ``https://`` with a warning. A value
+    that is a single Jinja expression may
+    already resolve to a full URL, so it is kept with a warning. The frontend
     Caddy CSP must allow the Drive origin in ``connect-src``, so
     ``TRANSFERS_FRONTEND_DRIVE_ORIGIN`` is derived from it, like the S3 origin.
     """
@@ -417,10 +419,16 @@ def _ask_transfers_drive(answers: dict) -> None:
         if answers.pop("TRANSFERS_FRONTEND_DRIVE_ORIGIN", None):
             _warn_cleared("TRANSFERS_FRONTEND_DRIVE_ORIGIN")
         return
-    if "{{" not in url and "://" not in url:
-        url = f"https://{url}"
-        ui.warn(f"DRIVE_BASE_URL has no scheme: using {url}.")
-        answers["DRIVE_BASE_URL"] = url
+    if "://" not in url:
+        if _JINJA_EXPR_RE.fullmatch(url):
+            ui.warn(
+                f"DRIVE_BASE_URL {url} must resolve to an absolute URL "
+                "starting with https://."
+            )
+        else:
+            url = f"https://{url}"
+            ui.warn(f"DRIVE_BASE_URL has no scheme: using {url}.")
+            answers["DRIVE_BASE_URL"] = url
     protocol, host = caddy_s3_parts(url)
     answers["TRANSFERS_FRONTEND_DRIVE_ORIGIN"] = f"{protocol}://{host}"
 
@@ -1149,10 +1157,16 @@ def _ask_core(meta, backend: SecretBackend, answers: dict | None = None) -> dict
             # Uploads and downloads use presigned URLs straight to S3, so the
             # frontend Caddy's CSP must allow the S3 origin — derived from the
             # endpoint above (single source of truth), Jinja-safe like the
-            # CADDY_S3_* pair.
+            # CADDY_S3_* pair. The first origin is the S3 one; the operator may
+            # append others (the Drive origin, for the transfers images that
+            # ignore TRANSFERS_FRONTEND_DRIVE_ORIGIN), and a replay keeps them.
             protocol, host = caddy_s3_parts(endpoint)
             answers["AWS_S3_SIGNATURE_VERSION"] = "s3v4"
-            answers["TRANSFERS_FRONTEND_S3_ORIGIN"] = f"{protocol}://{host}"
+            s3_origin = f"{protocol}://{host}"
+            extra = str(answers.get("TRANSFERS_FRONTEND_S3_ORIGIN", "")).split()[1:]
+            answers["TRANSFERS_FRONTEND_S3_ORIGIN"] = " ".join(
+                [s3_origin, *(o for o in extra if o != s3_origin)]
+            )
             # transfers sits behind the frontend Caddy, which sets
             # X-Forwarded-For; enable request-IP logging from that proxy header.
             answers["USE_X_FORWARDED_FOR"] = "true"
