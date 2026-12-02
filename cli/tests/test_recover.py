@@ -290,6 +290,14 @@ def test_recover_hosts_present(repo):
     assert recover.recover_hosts("meet", "prod", "meet") == ["10.0.0.5"]
 
 
+def test_recover_hosts_group_excludes_workers(repo):
+    seed_meet_unit(repo)
+    tree.write_groups(
+        "meet", "prod", "meet", {"meet": ["10.0.0.5"], "workers": ["10.0.0.9"]}
+    )
+    assert recover.recover_hosts("meet", "prod", "meet", group="meet") == ["10.0.0.5"]
+
+
 def test_recover_hosts_missing_returns_empty(repo):
     seed_creds(repo)
     assert recover.recover_hosts("meet", "prod", "meet") == []

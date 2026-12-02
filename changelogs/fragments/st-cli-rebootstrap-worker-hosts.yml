@@ -1,0 +1,2 @@
+bugfixes:
+  - st-cli - a rebootstrap of an app with dedicated worker hosts no longer adds the worker hosts to the default core host list. The core prompt now reads only the core group of the ``hosts`` file. Before, an accepted default added each worker host to the core group, for example ``transfers3 ansible_host=<worker host>``.

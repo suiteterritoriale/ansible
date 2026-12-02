@@ -110,10 +110,16 @@ def recover_cadvisor(app: str, env: str, component: str) -> bool | None:
     return parse_bool(data.get(writer.cadvisor_var(app)))
 
 
-def recover_hosts(app: str, env: str, component: str) -> list[str]:
-    """Recover a unit's committed host IPs (``[]`` if it has none, or doesn't exist)."""
+def recover_hosts(
+    app: str, env: str, component: str, group: str | None = None
+) -> list[str]:
+    """Recover a unit's committed host IPs (``[]`` if it has none, or doesn't exist).
+
+    ``group`` narrows to one ``[group]`` section. A core unit must pass it, because
+    its hosts file also holds the ``[workers]`` section.
+    """
     try:
-        return tree.read_hosts(app, env, component)
+        return tree.read_hosts(app, env, component, group=group)
     except Exception:
         return []
 

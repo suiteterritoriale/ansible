@@ -2735,7 +2735,9 @@ def bootstrap(
             if app == "drive" and seed:
                 _seed_drive_legacy_s3(seed, tree.load_vars(app, env, core.key))
             core_hosts_default = (
-                recover.recover_hosts(app, env, core.key) if recoverable else []
+                recover.recover_hosts(app, env, core.key, group=core.app_name)
+                if recoverable
+                else []
             )
             core_hosts = _ask_hosts(core.key, default=core_hosts_default)  # hosts first
             # Optional worker IPs: blank ⇒ workers co-locate on the core hosts (the
