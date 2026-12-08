@@ -37,8 +37,9 @@ def _as_user(user: str, inner: str) -> str:
     `sudo -iu` sources ~/.bash_profile so XDG_RUNTIME_DIR and DOCKER_HOST are set.
     `inner` is already quoted; quote it again to survive the remote shell and sudo.
     """
-    if "$" in inner:
+    if "$" in inner or "\n" in inner:
         # `sudo -i` does not escape `$`, so the login shell expands it too early.
+        # It escapes a newline as a line continuation, so the login shell removes it.
         encoded = base64.b64encode(inner.encode()).decode()
         inner = f'eval "$(echo {encoded} | base64 -d)"'
     return f"sudo -iu {shlex.quote(user)} bash -lc {shlex.quote(inner)}"

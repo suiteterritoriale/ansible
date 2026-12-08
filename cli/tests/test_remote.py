@@ -178,6 +178,15 @@ def test_oneoff_keeps_dollar_for_the_container(repo, monkeypatch):
     )
 
 
+def test_as_user_encodes_a_multiline_command():
+    """A newline reaches the remote shell encoded, out of reach of `sudo -i`."""
+    inner = "python manage.py shell -c 'import json\nprint(1)\nprint(2)'"
+    wrapper = shlex.split(remote._as_user("drive", inner))[-1]
+    assert "\n" not in wrapper
+    encoded = wrapper.removeprefix('eval "$(echo ').removesuffix(' | base64 -d)"')
+    assert base64.b64decode(encoded).decode() == inner
+
+
 # --------------------------------------------------------------------------- ssh user
 
 

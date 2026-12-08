@@ -56,8 +56,9 @@ Committed by the operator, per `(app, env, component)`:
   tears down the unit over ssh, then redeploys it through `generate`,
   `runner.galaxy_install` and `runner.play`, limited to the selected host.
   `oneoff --image` passes a compose override on file descriptor 3, as a second
-  `-f` after `compose.yaml`. `sudo -i` does not escape `$`, so `_as_user`
-  base64-encodes a command that contains `$`.
+  `-f` after `compose.yaml`. `sudo -i` does not escape `$` and turns a newline
+  into a line continuation, so `_as_user` base64-encodes a command that
+  contains `$` or a newline.
   `oneoff --timeout` (default `1h`) becomes `podman run --timeout`, so the
   host stops a forgotten container also after the ssh session ends.
 - **generate-keypairs** (`cmd/generate_keypairs.py`, file-scanner only): local

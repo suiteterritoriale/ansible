@@ -1,0 +1,6 @@
+---
+bugfixes:
+  - st-cli - ``st-cli oneoff`` keeps the line breaks of a multi-line command, for
+    example ``python manage.py shell -c "..."``. Before, ``sudo -i`` changed each
+    line break into a line continuation, and the remote shell joined the lines
+    into one line.
