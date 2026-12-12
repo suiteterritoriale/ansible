@@ -2,70 +2,99 @@
 
 **Topics**
 
-- <a href="#v0-8-1">v0\.8\.1</a>
+- <a href="#v0-8-2">v0\.8\.2</a>
     - <a href="#minor-changes">Minor Changes</a>
-    - <a href="#breaking-changes">Breaking Changes</a>
+    - <a href="#security-fixes">Security Fixes</a>
     - <a href="#bugfixes">Bugfixes</a>
+- <a href="#v0-8-1">v0\.8\.1</a>
+    - <a href="#minor-changes-1">Minor Changes</a>
+    - <a href="#breaking-changes">Breaking Changes</a>
+    - <a href="#bugfixes-1">Bugfixes</a>
 - <a href="#v0-8-0">v0\.8\.0</a>
     - <a href="#release-summary">Release Summary</a>
-    - <a href="#minor-changes-1">Minor Changes</a>
+    - <a href="#minor-changes-2">Minor Changes</a>
     - <a href="#breaking-changes-1">Breaking Changes</a>
-    - <a href="#bugfixes-1">Bugfixes</a>
+    - <a href="#bugfixes-2">Bugfixes</a>
 - <a href="#v0-7-2">v0\.7\.2</a>
     - <a href="#breaking-changes-2">Breaking Changes</a>
 - <a href="#v0-7-1">v0\.7\.1</a>
-    - <a href="#minor-changes-2">Minor Changes</a>
+    - <a href="#minor-changes-3">Minor Changes</a>
     - <a href="#breaking-changes-3">Breaking Changes</a>
-    - <a href="#bugfixes-2">Bugfixes</a>
+    - <a href="#bugfixes-3">Bugfixes</a>
 - <a href="#v0-7-0">v0\.7\.0</a>
     - <a href="#release-summary-1">Release Summary</a>
-    - <a href="#minor-changes-3">Minor Changes</a>
+    - <a href="#minor-changes-4">Minor Changes</a>
     - <a href="#breaking-changes-4">Breaking Changes</a>
-    - <a href="#security-fixes">Security Fixes</a>
+    - <a href="#security-fixes-1">Security Fixes</a>
 - <a href="#v0-6-0">v0\.6\.0</a>
     - <a href="#release-summary-2">Release Summary</a>
-    - <a href="#minor-changes-4">Minor Changes</a>
-- <a href="#v0-5-1">v0\.5\.1</a>
     - <a href="#minor-changes-5">Minor Changes</a>
-    - <a href="#bugfixes-3">Bugfixes</a>
+- <a href="#v0-5-1">v0\.5\.1</a>
+    - <a href="#minor-changes-6">Minor Changes</a>
+    - <a href="#bugfixes-4">Bugfixes</a>
 - <a href="#v0-5-0">v0\.5\.0</a>
     - <a href="#release-summary-3">Release Summary</a>
-    - <a href="#minor-changes-6">Minor Changes</a>
+    - <a href="#minor-changes-7">Minor Changes</a>
     - <a href="#breaking-changes-5">Breaking Changes</a>
     - <a href="#deprecated-features">Deprecated Features</a>
 - <a href="#v0-4-0">v0\.4\.0</a>
     - <a href="#release-summary-4">Release Summary</a>
-    - <a href="#minor-changes-7">Minor Changes</a>
-    - <a href="#bugfixes-4">Bugfixes</a>
-- <a href="#v0-3-1">v0\.3\.1</a>
     - <a href="#minor-changes-8">Minor Changes</a>
+    - <a href="#bugfixes-5">Bugfixes</a>
+- <a href="#v0-3-1">v0\.3\.1</a>
+    - <a href="#minor-changes-9">Minor Changes</a>
 - <a href="#v0-3-0">v0\.3\.0</a>
     - <a href="#release-summary-5">Release Summary</a>
-    - <a href="#minor-changes-9">Minor Changes</a>
-    - <a href="#bugfixes-5">Bugfixes</a>
+    - <a href="#minor-changes-10">Minor Changes</a>
+    - <a href="#bugfixes-6">Bugfixes</a>
     - <a href="#new-plugins">New Plugins</a>
         - <a href="#callback">Callback</a>
 - <a href="#v0-2-2">v0\.2\.2</a>
-    - <a href="#minor-changes-10">Minor Changes</a>
-    - <a href="#bugfixes-6">Bugfixes</a>
-- <a href="#v0-2-1">v0\.2\.1</a>
     - <a href="#minor-changes-11">Minor Changes</a>
+    - <a href="#bugfixes-7">Bugfixes</a>
+- <a href="#v0-2-1">v0\.2\.1</a>
+    - <a href="#minor-changes-12">Minor Changes</a>
 - <a href="#v0-2-0">v0\.2\.0</a>
     - <a href="#release-summary-6">Release Summary</a>
-    - <a href="#minor-changes-12">Minor Changes</a>
-    - <a href="#bugfixes-7">Bugfixes</a>
-- <a href="#v0-1-1">v0\.1\.1</a>
     - <a href="#minor-changes-13">Minor Changes</a>
     - <a href="#bugfixes-8">Bugfixes</a>
+- <a href="#v0-1-1">v0\.1\.1</a>
+    - <a href="#minor-changes-14">Minor Changes</a>
+    - <a href="#bugfixes-9">Bugfixes</a>
 - <a href="#v0-1-0">v0\.1\.0</a>
     - <a href="#release-summary-7">Release Summary</a>
     - <a href="#major-changes">Major Changes</a>
-    - <a href="#minor-changes-14">Minor Changes</a>
+    - <a href="#minor-changes-15">Minor Changes</a>
+
+<a id="v0-8-2"></a>
+## v0\.8\.2
+
+<a id="minor-changes"></a>
+### Minor Changes
+
+* Update dependency cryptography to v51\.0\.1
+* Update dependency suitenumerique/transfers to v0\.6\.1\. The deploy applies the migration <code>0014\_deposits</code>\, which only adds tables\, an index and a constraint\. The new deposit and inbox settings are optional\. The image includes the Drive origin fix for the frontend CSP\. If <code>TRANSFERS\_FRONTEND\_S3\_ORIGIN</code> carries the Drive origin as a workaround\, remove it from <code>st\_transfers\_frontend\_env</code>\.
+* Update docker\.io/livekit/livekit\-server Docker tag to v1\.14\.0\. The configuration of the role and meet v1\.39\.0 need no change\. Read the upgrade notes of livekit v1\.14\.0 if you use your own tokens\, agents or integrations with the livekit server\.
+* Update docker\.io/rspamd/rspamd Docker tag to v4\.3\.2\. The main process of rspamd 4\.3\.2 stops and starts again a worker that sends no heartbeat for about 4 minutes\. Set <code>heartbeats\_loss\_max \= 0</code> in <code>local\.d/options\.inc</code> to get the behavior of 4\.3\.1\.
+* Update docker\.io/valkey/valkey Docker tag to v9\.2\.2
+* Update ghcr\.io/docspecio/api Docker tag to v3\.0\.2
+
+<a id="security-fixes"></a>
+### Security Fixes
+
+* st\-cli \- <code>st\-cli bootstrap</code> writes the <code>\.gitignore</code> entries for <code>\.vault\-pass</code> and <code>ssh/config\.local</code>\. Before\, only the first <code>st\-cli deploy</code> wrote them\, so a commit made right after a bootstrap would include the vault password\.
+
+<a id="bugfixes"></a>
+### Bugfixes
+
+* contacts \- pull the public images from <code>ghcr\.io/suiteterritoriale</code>\. The <code>ghcr\.io/suitenumerique/contacts\-\*</code> images are private\, so a deploy without a <code>read\:packages</code> token in <code>st\_contacts\_registries</code> failed on the image pull\. Contacts is now public as <code>suiteterritoriale/contacts</code> and publishes public images there\.
+* messages \- remove the <code>URLHAUS\_ABUSE\_CH</code> and <code>BAZAAR\_ABUSE\_CH</code> rules from the rspamd <code>multimap</code> configuration\. Since 21 October 2026\, abuse\.ch answers <code>410 Gone</code> on the URLs of these rules\. Its exports need an Auth\-Key\, so rspamd cannot load the two maps\. To use the feeds again\, copy <code>roles/messages/templates/mpa/rspamd/multimap\.conf\.j2</code> to your own template and add the rules with your Auth\-Key\. Then set this template for <code>rspamd\_config/local\.d/multimap\.conf</code> in <code>st\_messages\_mpa\_rspamd\_config\_templates</code>\.
+* st\-cli \- <code>st\-cli oneoff</code> keeps the line breaks of a multi\-line command\, for example <code>python manage\.py shell \-c \"\.\.\.\"</code>\. Before\, <code>sudo \-i</code> changed each line break into a line continuation\, and the remote shell joined the lines into one line\.
 
 <a id="v0-8-1"></a>
 ## v0\.8\.1
 
-<a id="minor-changes"></a>
+<a id="minor-changes-1"></a>
 ### Minor Changes
 
 * Update dependency ansible\-core to v2\.22\.1
@@ -85,7 +114,7 @@
 * meet\: meet 1\.38\.0 refuses the login of a new OIDC <code>sub</code> whose email already belongs to another user\, unless <code>OIDC\_FALLBACK\_TO\_EMAIL\_FOR\_IDENTIFICATION</code> is on\. Set <code>OIDC\_ALLOW\_DUPLICATE\_EMAILS\=True</code> in <code>st\_meet\_backend\_env</code> to permit it\. Do not set the two variables to <code>True</code> together\, because the backend then stops at startup\. The migrations normalize the stored user emails\: ASCII letters become lowercase\, spaces go\, and a blank email becomes NULL\. Room tokens now come from <code>POST /api/v1\.0/rooms/\{id\}/join/</code>\, which needs a CSRF token for session callers\. Update API clients that read the <code>livekit</code> block of the <code>GET</code> response\. An unregistered room with a UUID as name now returns 404\.
 * messages\: exav 0\.0\.3 reads database format 5 only\. If <code>st\_messages\_mpa\_antivirus\_engine</code> is <code>exav</code>\, rebuild the <code>\.exavdb</code> file of <code>st\_messages\_mpa\_exav\_db\_url</code> with exav 0\.0\.3 before the deploy\. exav 0\.0\.3 also stops at startup if <code>st\_messages\_mpa\_exav\_env</code> sets one of the seven removed <code>EXAV\_ICAP\_\*</code> variables\. Remove these lines\.
 
-<a id="bugfixes"></a>
+<a id="bugfixes-1"></a>
 ### Bugfixes
 
 * conversations\: mount the <code>st\_conversations\_llm\_configuration\_src</code> catalog in the worker container too\. The worker reads the same catalog as the backend\.
@@ -100,7 +129,7 @@ Added the contacts role and st\-cli setup\, Drive updated to v1\,
 added oneoff \-\-image and oneoff \-\-timeout parameters on st\-cli\,
 multiple upgrades\, and multiple fixes\.
 
-<a id="minor-changes-1"></a>
+<a id="minor-changes-2"></a>
 ### Minor Changes
 
 * Update clamav/clamav Docker tag to v1\.5\.5
@@ -135,7 +164,7 @@ multiple upgrades\, and multiple fixes\.
 * file\_scanner\: exav needs <code>st\_file\_scanner\_exav\_db\_url</code>\. An <code>EXAV\_DB\_URL</code> line in <code>st\_file\_scanner\_exav\_env</code> is overridden by it\, and the deploy fails while it is empty\. Move the URL to the new variable\. exav 0\.0\.3 reads database format 5 only\: rebuild the <code>\.exavdb</code> with exav 0\.0\.3 before deploying\.
 * file\_scanner\: exav no longer compiles clamav\'s signatures\. The <code>clamav\_data</code> volume is no longer mounted into exav\, so <code>EXAV\_SIG\_DIR\=/var/lib/clamav</code> stops working\; use a prebuilt database\.
 
-<a id="bugfixes-1"></a>
+<a id="bugfixes-2"></a>
 ### Bugfixes
 
 * podman \- a deployment now fails when the application unit is not <code>active</code> at the end\, and restarts a unit that is not <code>active</code> even when nothing changed\. A replay after a failed restart reported success while the unit was still in a start loop\.
@@ -158,7 +187,7 @@ multiple upgrades\, and multiple fixes\.
 <a id="v0-7-1"></a>
 ## v0\.7\.1
 
-<a id="minor-changes-2"></a>
+<a id="minor-changes-3"></a>
 ### Minor Changes
 
 * cli \- bump ansible\-core to <code>2\.22\.0</code> in the <code>ansible</code> and <code>full</code> extras\. The <code>st\-cli</code> image now deploys with ansible\-core <code>2\.22</code>\. <code>st\-cli</code> now reads a vault file with <code>ansible\-vault decrypt \-\-output \-</code>\, because <code>ansible\-vault view</code> of ansible\-core <code>2\.22</code> replaces the vault password with <code>\$REDACTED\$</code> in its output\.
@@ -186,7 +215,7 @@ multiple upgrades\, and multiple fixes\.
 * cli \- <code>st\-cli</code> now requires Python 3\.13 or later\, because ansible\-core <code>2\.22\.0</code> does not support Python 3\.12\.
 * file\_scanner \- file\-scanner 0\.5\.0 replaces the <code>filescanner\_signature\_version</code> and <code>filescanner\_signature\_outdated</code> metrics with <code>filescanner\_clamav\_db\_version</code>\, <code>filescanner\_clamav\_db\_timestamp\_seconds</code> and <code>filescanner\_clamav\_up</code>\, labelled by <code>daemon</code>\, and drops the <code>api\_client</code> label from <code>filescanner\_scan\_duration\_seconds</code>\. Update the dashboards and alerts that use them\, see the \"Upgrading from file\-scanner 0\.4\" section of <code>docs/08\-file\-scanner/01\-file\-scanner\.md</code>\.
 
-<a id="bugfixes-2"></a>
+<a id="bugfixes-3"></a>
 ### Bugfixes
 
 * drive\, conversations\, messages \- the workers compose templates no longer glue <code>healthcheck\:</code> to the end of the <code>command\:</code> line\, which made the compose file invalid YAML\. Jinja <code>trim\_blocks</code> ate the newline after the <code>st\_\<app\>\_workers\_beat\_enabled</code> condition\.
@@ -201,7 +230,7 @@ Allow user to deploy secrets as files on supported apps\. Adds the
 <em class="title-reference">st\_\<app\>\_workers\_beat\_enabled</em> on related roles to run beat on one celery host\.
 Meet 1\.36\.0\, Drive 0\.25\.3\, Collabora 26\.04\.5\.2\.1\, and multiple minor upgrades\.
 
-<a id="minor-changes-3"></a>
+<a id="minor-changes-4"></a>
 ### Minor Changes
 
 * Update aar\-doc to v2\.4\.0
@@ -227,7 +256,7 @@ Meet 1\.36\.0\, Drive 0\.25\.3\, Collabora 26\.04\.5\.2\.1\, and multiple minor 
 
 * docs\, drive\, meet and messages roles \- the role now manages <em class="title-reference">\<app dir\>/secrets</em> and deletes it when the secret file list is empty\. If you used a custom <em class="title-reference">secrets</em> directory\, move it to the new <em class="title-reference">\*\_secret\_files</em> variables\.
 
-<a id="security-fixes"></a>
+<a id="security-fixes-1"></a>
 ### Security Fixes
 
 * st\-cli hashivault and full extras \- require certifi\>\=2026\.10\.19 to distrust the compromised eMudhra intermediate CAs \(CVE\-2026\-111943\)\.
@@ -247,7 +276,7 @@ healthcheck and pins file\-scanner 0\.4\.0\. The messages mpa app can run exav
 instead of clamav behind rspamd\, and deploys the rspamd bayes classifier
 config\. Bumps clamav 1\.5\.4 and rspamd 4\.2\.2\.
 
-<a id="minor-changes-4"></a>
+<a id="minor-changes-5"></a>
 ### Minor Changes
 
 * Update clamav/clamav Docker tag to v1\.5\.4
@@ -263,7 +292,7 @@ config\. Bumps clamav 1\.5\.4 and rspamd 4\.2\.2\.
 <a id="v0-5-1"></a>
 ## v0\.5\.1
 
-<a id="minor-changes-5"></a>
+<a id="minor-changes-6"></a>
 ### Minor Changes
 
 * Update dependency molecule to v26\.10\.0
@@ -271,7 +300,7 @@ config\. Bumps clamav 1\.5\.4 and rspamd 4\.2\.2\.
 * Update docker\.io/caddy Docker tag to v2\.11\.7
 * Update ghcr\.io/google/cadvisor Docker tag to v0\.60\.6
 
-<a id="bugfixes-3"></a>
+<a id="bugfixes-4"></a>
 ### Bugfixes
 
 * st\-cli \- read\_inventory normalises the section header of the hosts file\. A legacy socks\-proxy group written before 0\.5\.0 now matches the group socks\_proxy\, so the unit targets its hosts again\. An upgrade flag replays messages/\<env\>/socks\-proxy and rewrites the hosts file with the group socks\_proxy and the aliases socks\_proxy\<n\>\.
@@ -286,7 +315,7 @@ Added file\-scanner and transfers\. Added IP filtering on Keycloak admin path
 and Django Admin paths\. Bump podman compose to 1\.6\.0\. Deprecate messages mta\-in\,
 added messages pymta\.
 
-<a id="minor-changes-6"></a>
+<a id="minor-changes-7"></a>
 ### Minor Changes
 
 * Update dependency ansible\-core to v2\.21\.5
@@ -338,7 +367,7 @@ added messages pymta\.
 
 Added cli rebootstrap and improve upgrades\, added an IP filtering setup in front of Django Admins paths\, bump drive\, docs and meet\.
 
-<a id="minor-changes-7"></a>
+<a id="minor-changes-8"></a>
 ### Minor Changes
 
 * Update dependency suitenumerique/docs to v5\.6\.1
@@ -365,7 +394,7 @@ Added cli rebootstrap and improve upgrades\, added an IP filtering setup in fron
 * drive\: a <code>drive\-caddy</code> container now owns <code>st\_drive\_port</code> and proxies the frontend\, the backend and the S3 media routes\, like docs and meet\. <code>st\_drive\_nginx\_template</code> and the <code>st\_drive\_s3\_\*</code> vars are replaced by <code>st\_drive\_caddy\_env</code> \(<code>CADDY\_S3\_\*</code>\)\, <code>st\_drive\_caddy\_image</code> and <code>st\_drive\_caddy\_tag</code>\.
 * drive\: the collabora compose file no longer sets a healthcheck\. The 26\.04\.3 image has no shell\, and podman\-compose 1\.3\.0 wraps every compose test in <code>/bin/sh \-c</code>\. Podman applies the <code>HEALTHCHECK</code> of the image \(<code>coolwsd \-\-probe</code>\) instead\. A custom <code>st\_drive\_collabora\_compose\_template</code> must drop its <code>healthcheck</code> block too\.
 
-<a id="bugfixes-4"></a>
+<a id="bugfixes-5"></a>
 ### Bugfixes
 
 * cli\: <code>st\-cli reset \-H \<alias\></code> redeploys only the selected host\. It redeployed the component on every host\.
@@ -374,7 +403,7 @@ Added cli rebootstrap and improve upgrades\, added an IP filtering setup in fron
 <a id="v0-3-1"></a>
 ## v0\.3\.1
 
-<a id="minor-changes-8"></a>
+<a id="minor-changes-9"></a>
 ### Minor Changes
 
 * Update dependency suitenumerique/docs to v5\.5\.0
@@ -394,7 +423,7 @@ sub\-apps\) and Projects \(a Planka fork\)\, both deployable end to end with
 st\-cli\. The bootstrap \"Requirements\" checklist is now app\-aware\, and
 several dependencies were bumped \(meet 1\.27\.0\, messages 0\.9\.0\, LiveKit\)\.
 
-<a id="minor-changes-9"></a>
+<a id="minor-changes-10"></a>
 ### Minor Changes
 
 * 1. added docs app support to st\-cli
@@ -408,7 +437,7 @@ several dependencies were bumped \(meet 1\.27\.0\, messages 0\.9\.0\, LiveKit\)\
 * Update docker\.io/livekit/egress Docker tag to v1\.14\.1
 * Update docker\.io/livekit/livekit\-server Docker tag to v1\.13\.5
 
-<a id="bugfixes-5"></a>
+<a id="bugfixes-6"></a>
 ### Bugfixes
 
 * \(st\-cli\) the <code>vars\.yml</code> header no longer claims secrets are stored in an encrypted <code>vault\.yml</code> when the hashi\_vault \(OpenBao\) backend is in use\, where no <code>vault\.yml</code> is written and secrets are referenced by lookup\.
@@ -424,7 +453,7 @@ several dependencies were bumped \(meet 1\.27\.0\, messages 0\.9\.0\, LiveKit\)\
 <a id="v0-2-2"></a>
 ## v0\.2\.2
 
-<a id="minor-changes-10"></a>
+<a id="minor-changes-11"></a>
 ### Minor Changes
 
 * Update docker\.io/clamav/clamav Docker tag to v1\.5\.4
@@ -435,7 +464,7 @@ several dependencies were bumped \(meet 1\.27\.0\, messages 0\.9\.0\, LiveKit\)\
 * cli\: the behind\-upstream warning on other commands now branches on pipx — without pipx it names the exact <code>docker pull ghcr\.io/suitenumerique/st\-cli\:latest</code> command to run before <code>st\-cli upgrade</code>
 * plugins\: the compact callback now prints the <code>msg</code> of a <code>debug</code> task in a green box in place of the ok line and the JSON dump
 
-<a id="bugfixes-6"></a>
+<a id="bugfixes-7"></a>
 ### Bugfixes
 
 * cli\: only push latest on new tags to follow the st\-cli collection tags
@@ -444,7 +473,7 @@ several dependencies were bumped \(meet 1\.27\.0\, messages 0\.9\.0\, LiveKit\)\
 <a id="v0-2-1"></a>
 ## v0\.2\.1
 
-<a id="minor-changes-11"></a>
+<a id="minor-changes-12"></a>
 ### Minor Changes
 
 * callback\: added the suitenumerique\.st\.compact stdout callback\, one line per task and host\, a live progress line on a TTY\, diffs for changed tasks\, and full default\-style error output
@@ -460,7 +489,7 @@ several dependencies were bumped \(meet 1\.27\.0\, messages 0\.9\.0\, LiveKit\)\
 Adds support for meet recordings\, fix openbao markers on st\-cli bootstrap
 and multiple versions upgrades\.
 
-<a id="minor-changes-12"></a>
+<a id="minor-changes-13"></a>
 ### Minor Changes
 
 * Update actions/checkout digest to 3d3c42e
@@ -473,7 +502,7 @@ and multiple versions upgrades\.
 * meet\: added custom logo handling
 * meet\: separated egress component and added recording feature to bootstrap
 
-<a id="bugfixes-7"></a>
+<a id="bugfixes-8"></a>
 ### Bugfixes
 
 * cli\: allow \@openbao markers on non\-secret fields
@@ -481,7 +510,7 @@ and multiple versions upgrades\.
 <a id="v0-1-1"></a>
 ## v0\.1\.1
 
-<a id="minor-changes-13"></a>
+<a id="minor-changes-14"></a>
 ### Minor Changes
 
 * Added Renovate configuration \(<code>renovate\.json5</code>\) and renovate Makefile target
@@ -494,7 +523,7 @@ and multiple versions upgrades\.
 * Update docker/setup\-buildx\-action action to v4
 * Update docker/setup\-qemu\-action action to v4
 
-<a id="bugfixes-8"></a>
+<a id="bugfixes-9"></a>
 ### Bugfixes
 
 * Fixed restic install task for upgrade workflow
@@ -513,7 +542,7 @@ Added st\-cli to manage LST environments bootstraps and deployments\, refactored
 * cli\: added st\-cli \#27
 * roles\: refactor every uid\, gid and ports to allow single\-host deployments \#26
 
-<a id="minor-changes-14"></a>
+<a id="minor-changes-15"></a>
 ### Minor Changes
 
 * changelog\: added antsibull\-changelog config\, Makefile targets and CI job \#13

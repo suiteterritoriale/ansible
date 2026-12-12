@@ -1,6 +1,0 @@
----
-security_fixes:
-  - st-cli - ``st-cli bootstrap`` writes the ``.gitignore`` entries for
-    ``.vault-pass`` and ``ssh/config.local``. Before, only the first
-    ``st-cli deploy`` wrote them, so a commit made right after a bootstrap
-    would include the vault password.

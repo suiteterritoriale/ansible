@@ -1,7 +1,0 @@
----
-bugfixes:
-  - contacts - pull the public images from ``ghcr.io/suiteterritoriale``. The
-    ``ghcr.io/suitenumerique/contacts-*`` images are private, so a deploy
-    without a ``read:packages`` token in ``st_contacts_registries`` failed on
-    the image pull. Contacts is now public as ``suiteterritoriale/contacts``
-    and publishes public images there.

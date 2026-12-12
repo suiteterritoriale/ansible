@@ -877,3 +877,54 @@ releases:
     - renovate-pr-172.yml
     - renovate-pr-173.yml
     release_date: '2026-12-03'
+  0.8.2:
+    changes:
+      bugfixes:
+      - contacts - pull the public images from ``ghcr.io/suiteterritoriale``. The
+        ``ghcr.io/suitenumerique/contacts-*`` images are private, so a deploy without
+        a ``read:packages`` token in ``st_contacts_registries`` failed on the image
+        pull. Contacts is now public as ``suiteterritoriale/contacts`` and publishes
+        public images there.
+      - messages - remove the ``URLHAUS_ABUSE_CH`` and ``BAZAAR_ABUSE_CH`` rules from
+        the rspamd ``multimap`` configuration. Since 21 October 2026, abuse.ch answers
+        ``410 Gone`` on the URLs of these rules. Its exports need an Auth-Key, so
+        rspamd cannot load the two maps. To use the feeds again, copy ``roles/messages/templates/mpa/rspamd/multimap.conf.j2``
+        to your own template and add the rules with your Auth-Key. Then set this template
+        for ``rspamd_config/local.d/multimap.conf`` in ``st_messages_mpa_rspamd_config_templates``.
+      - st-cli - ``st-cli oneoff`` keeps the line breaks of a multi-line command,
+        for example ``python manage.py shell -c "..."``. Before, ``sudo -i`` changed
+        each line break into a line continuation, and the remote shell joined the
+        lines into one line.
+      minor_changes:
+      - Update dependency cryptography to v51.0.1
+      - Update dependency suitenumerique/transfers to v0.6.1. The deploy applies the
+        migration ``0014_deposits``, which only adds tables, an index and a constraint.
+        The new deposit and inbox settings are optional. The image includes the Drive
+        origin fix for the frontend CSP. If ``TRANSFERS_FRONTEND_S3_ORIGIN`` carries
+        the Drive origin as a workaround, remove it from ``st_transfers_frontend_env``.
+      - Update docker.io/livekit/livekit-server Docker tag to v1.14.0. The configuration
+        of the role and meet v1.39.0 need no change. Read the upgrade notes of livekit
+        v1.14.0 if you use your own tokens, agents or integrations with the livekit
+        server.
+      - Update docker.io/rspamd/rspamd Docker tag to v4.3.2. The main process of rspamd
+        4.3.2 stops and starts again a worker that sends no heartbeat for about 4
+        minutes. Set ``heartbeats_loss_max = 0`` in ``local.d/options.inc`` to get
+        the behavior of 4.3.1.
+      - Update docker.io/valkey/valkey Docker tag to v9.2.2
+      - Update ghcr.io/docspecio/api Docker tag to v3.0.2
+      security_fixes:
+      - st-cli - ``st-cli bootstrap`` writes the ``.gitignore`` entries for ``.vault-pass``
+        and ``ssh/config.local``. Before, only the first ``st-cli deploy`` wrote them,
+        so a commit made right after a bootstrap would include the vault password.
+    fragments:
+    - contacts-images-suiteterritoriale.yml
+    - messages-remove-abuse-ch-maps.yml
+    - renovate-pr-152.yml
+    - renovate-pr-157.yml
+    - renovate-pr-173.yml
+    - renovate-pr-176.yml
+    - renovate-pr-179.yml
+    - renovate-pr-180.yml
+    - st-cli-bootstrap-gitignore.yml
+    - st-cli-oneoff-multiline-command.yml
+    release_date: '2026-12-12'
