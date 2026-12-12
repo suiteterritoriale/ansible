@@ -53,7 +53,7 @@ st_docs_caddy_tag: 2.11.9-alpine
 # Image repository for the docspec conversion service.
 st_docs_docspec_image: ghcr.io/docspecio/api
 # Tag of the docspec docker image to deploy.
-st_docs_docspec_tag: 3.0.1
+st_docs_docspec_tag: 3.0.2
 # Whether or not to trigger the rollback tasks if the docs deployment fails.
 st_docs_rollback_enabled: false
 # Local path to a custom logo file (svg) to mount over the docs frontend logo (/assets/icon-docs.svg). No validation is performed. Empty means use the image default.

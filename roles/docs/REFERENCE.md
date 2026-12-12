@@ -45,7 +45,7 @@ Installs and configures the docs application from La Suite Territoriale on Debia
 | st_docs_caddy_image | Image repository for the docs caddy reverse-proxy. | str | no | `docker.io/caddy` |
 | st_docs_caddy_tag | The tag of the caddy docker image to use. See https://hub.docker.com/_/caddy/tags. | str | no | `2.11.9-alpine` |
 | st_docs_docspec_image | Image repository for the docspec conversion service. | str | no | `ghcr.io/docspecio/api` |
-| st_docs_docspec_tag | Tag of the docspec docker image to deploy. | str | no | `3.0.1` |
+| st_docs_docspec_tag | Tag of the docspec docker image to deploy. | str | no | `3.0.2` |
 | st_docs_rollback_enabled | Whether or not to trigger the rollback tasks if the docs deployment fails. | bool | no | `False` |
 | st_docs_frontend_logo_src | Local path to a custom logo file (svg) to mount over the docs frontend logo (/assets/icon-docs.svg). No validation is performed. Empty means use the image default. | str | no |  |
 | st_docs_theme_customization_src | Local path to a custom theme customization JSON file to mount over the docs backend default theme. No validation is performed. Empty means use the image default. | str | no |  |

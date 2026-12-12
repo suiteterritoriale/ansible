@@ -1,0 +1,2 @@
+minor_changes:
+  - "Update dependency suitenumerique/transfers to v0.6.1. The deploy applies the migration ``0014_deposits``, which only adds tables, an index and a constraint. The new deposit and inbox settings are optional. The image includes the Drive origin fix for the frontend CSP. If ``TRANSFERS_FRONTEND_S3_ORIGIN`` carries the Drive origin as a workaround, remove it from ``st_transfers_frontend_env``."

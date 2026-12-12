@@ -1,0 +1,2 @@
+minor_changes:
+  - "Update docker.io/rspamd/rspamd Docker tag to v4.3.2. The main process of rspamd 4.3.2 stops and starts again a worker that sends no heartbeat for about 4 minutes. Set ``heartbeats_loss_max = 0`` in ``local.d/options.inc`` to get the behavior of 4.3.1."

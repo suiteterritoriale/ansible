@@ -22,7 +22,6 @@ services:
     container_name: transfers-backend
     image: "{{ st_transfers_backend_image }}:{{ st_transfers_backend_tag }}"
     env_file: ./backend_env
-    # gunicorn binds 0.0.0.0:8000; the (debian runtime-prod) image ships its own
-    # working HEALTHCHECK (python urllib GET :8000/__heartbeat__/ with the Host
-    # header from DJANGO_ALLOWED_HOSTS), which drives the frontend's
-    # service_healthy gate above — so the role does not redefine one.
+    # gunicorn binds 0.0.0.0:8000. The image HEALTHCHECK sends GET
+    # :8000/__heartbeat__/ with the container IP as the Host header. It drives
+    # the frontend's service_healthy gate above, so the role does not redefine one.
