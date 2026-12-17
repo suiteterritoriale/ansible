@@ -1,0 +1,2 @@
+minor_changes:
+  - "contacts: document the daily tasks of the workers (trash, CardDAV journal and task history purges) and their Redis lock. The workers send these tasks themselves, since suiteterritoriale/contacts#93. No variable changes."
