@@ -686,8 +686,12 @@ def transfers_first_run_script(
     scanner: bool = False,
     scan_ttl: str = "",
     cadvisor: bool = True,
+    deploycenter: bool = False,
 ) -> list[tuple]:
     """Build a first-run transfers script (a django-lasuite app, like drive).
+
+    ``deploycenter=True`` limits access to the organisations entitled in
+    DeployCenter instead of every user of the identity provider.
 
     ``scanner=True`` walks the optional file-scanner (antivirus) block;
     ``scan_ttl`` deviates from the upstream SCAN_JWT_TTL default (blank keeps it).
@@ -712,6 +716,25 @@ def transfers_first_run_script(
         ("text", "OIDC_RP_CLIENT_ID", "transfers-client"),
         ("password", "OIDC_RP_CLIENT_SECRET", "oidc-secret"),
     ]
+    if deploycenter:
+        script += [
+            (
+                "select",
+                "Who can use transfers?",
+                "Only the organisations entitled in DeployCenter",
+            ),
+            ("text", "DeployCenter entitlements URL", "https://dc.example.org/e/"),
+            ("text", "DeployCenter service ID", "3"),
+            ("password", "DEPLOYCENTER_API_KEY", "dc-key"),
+        ]
+    else:
+        script.append(
+            (
+                "select",
+                "Who can use transfers?",
+                "Every user the identity provider signs in",
+            )
+        )
     if smtp:
         script += [
             ("confirm", "Configure transactional email (SMTP) settings?", True),

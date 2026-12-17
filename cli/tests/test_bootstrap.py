@@ -4,6 +4,8 @@ the `bootstrap APP ENV -c/--component COMP` staged-rollout path.
 
 from __future__ import annotations
 
+import ast
+
 import pytest
 from helpers import (
     docs_first_run_script,
@@ -2005,6 +2007,11 @@ def test_ask_core_transfers_overrides_settings_bucket_and_s3_origin(monkeypatch)
             ("text", "Keycloak realm", "master"),
             ("text", "OIDC_RP_CLIENT_ID", "transfers-client"),
             ("password", "OIDC_RP_CLIENT_SECRET", "oidc-secret"),
+            (
+                "select",
+                "Who can use transfers?",
+                "Every user the identity provider signs in",
+            ),
             ("confirm", "Configure transactional email (SMTP) settings?", True),
             ("text", "DJANGO_EMAIL_HOST", "smtp.example.org"),
             ("text", "DJANGO_EMAIL_PORT", "587"),
@@ -2077,6 +2084,11 @@ def test_ask_core_transfers_drive_url_optional(monkeypatch):
             ("text", "Keycloak realm", "master"),
             ("text", "OIDC_RP_CLIENT_ID", "transfers-client"),
             ("password", "OIDC_RP_CLIENT_SECRET", "oidc-secret"),
+            (
+                "select",
+                "Who can use transfers?",
+                "Every user the identity provider signs in",
+            ),
             ("confirm", "Configure transactional email (SMTP) settings?", False),
             ("confirm", "file-scanner", False),
         ],
@@ -2172,6 +2184,11 @@ def test_ask_core_transfers_file_scanner_enabled(monkeypatch):
             ("text", "Keycloak realm", "master"),
             ("text", "OIDC_RP_CLIENT_ID", "transfers-client"),
             ("password", "OIDC_RP_CLIENT_SECRET", "oidc-secret"),
+            (
+                "select",
+                "Who can use transfers?",
+                "Every user the identity provider signs in",
+            ),
             ("confirm", "Configure transactional email (SMTP) settings?", False),
             ("confirm", "file-scanner", True),
             ("text", "SCAN_SERVICE_URL", "http://file-scanner:8090"),
@@ -2204,3 +2221,339 @@ def test_ask_core_transfers_file_scanner_enabled(monkeypatch):
     assert "SCAN_JWT_AUDIENCE=file-scanner" in body
     assert "SCAN_JWT_TTL=300" in body
     assert "SCAN_JWT_PRIVATE_KEY={{ vault_scan_jwt_private_key }}" in body
+
+
+def test_ask_transfers_access_new_unit_creates_users(monkeypatch):
+    """Transfers defaults OIDC_CREATE_USER to False, which rejected every first
+    login. A new unit writes true, and the access choice is written explicitly."""
+    script_questionary(
+        monkeypatch,
+        [("select", "Who can use transfers?", bootstrap._TRANSFERS_ACCESS_ALL)],
+    )
+    answers: dict = {}
+    bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    body = envrender.render_env("transfers", "transfers", answers)[
+        "st_transfers_backend_env"
+    ]
+    assert "OIDC_CREATE_USER=true" in body
+    assert f"ENTITLEMENTS_BACKEND={bootstrap._TRANSFERS_STATIC_BACKEND}" in body
+    assert "ENTITLEMENTS_BACKEND_PARAMETERS" not in body
+    assert "OIDC_STORE_CLAIMS" not in body
+
+
+def test_ask_transfers_access_keeps_the_operator_false(monkeypatch):
+    """False stops new sign-ups on an instance in use: a replay keeps it."""
+    script_questionary(
+        monkeypatch,
+        [("select", "Who can use transfers?", bootstrap._TRANSFERS_ACCESS_ALL)],
+    )
+    answers = {
+        "OIDC_CREATE_USER": "false",
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_STATIC_BACKEND,
+    }
+    bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["OIDC_CREATE_USER"] == "false"
+
+
+def test_ask_transfers_access_deploycenter(monkeypatch):
+    """DeployCenter access writes the backend and its parameters, with the API
+    key as a vault ref. Transfers reads the parameters with ast.literal_eval and
+    looks organisations up by the stored siret claim."""
+    script_questionary(
+        monkeypatch,
+        [
+            (
+                "select",
+                "Who can use transfers?",
+                bootstrap._TRANSFERS_ACCESS_DEPLOYCENTER,
+            ),
+            ("text", "DeployCenter entitlements URL", "https://dc.example.org/e/"),
+            ("text", "DeployCenter service ID", "3"),
+            ("password", "DEPLOYCENTER_API_KEY", "dc-key"),
+        ],
+    )
+    answers: dict = {"OIDC_STORE_CLAIMS": "email"}
+    vault_backend = AnsibleVaultBackend()
+    bootstrap._ask_transfers_access(answers, vault_backend, "transfers")
+    assert "DEPLOYCENTER_API_KEY" not in answers
+    assert vault_backend.component_secrets("transfers") == {
+        "vault_deploycenter_api_key": "dc-key"
+    }
+    body = envrender.render_env("transfers", "transfers", answers)[
+        "st_transfers_backend_env"
+    ]
+    assert f"ENTITLEMENTS_BACKEND={bootstrap._TRANSFERS_DEPLOYCENTER_BACKEND}" in body
+    # the operator's claim is kept, siret is added
+    assert "OIDC_STORE_CLAIMS=email,siret" in body
+    # Keycloak: the scopes are left alone
+    assert "OIDC_RP_SCOPES" not in body
+    line = next(
+        x for x in body.splitlines() if x.startswith("ENTITLEMENTS_BACKEND_PARAMETERS=")
+    )
+    assert ast.literal_eval(line.split("=", 1)[1]) == {
+        "base_url": "https://dc.example.org/e/",
+        "service_id": 3,
+        "api_key": "{{ vault_deploycenter_api_key }}",
+    }
+
+
+@pytest.mark.parametrize(
+    ("provider", "warned"), [("proconnect-prod", True), ("keycloak", False)]
+)
+def test_ask_transfers_access_every_proconnect_agent_warns(
+    monkeypatch, provider, warned
+):
+    """With ProConnect, every user means every ProConnect agent: say so."""
+    warns: list[str] = []
+    monkeypatch.setattr(bootstrap.ui, "warn", warns.append)
+    script_questionary(
+        monkeypatch,
+        [("select", "Who can use transfers?", bootstrap._TRANSFERS_ACCESS_ALL)],
+    )
+    answers = {"OIDC_PROVIDER": provider}
+    bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert any("Every ProConnect agent" in w for w in warns) is warned
+
+
+def test_ask_transfers_access_rejects_a_key_that_breaks_the_literal(monkeypatch):
+    """A key that Ansible, python-dotenv or the quoted literal would change
+    (quote, backslash, ${...}, " #", a pasted line break, {{) is asked again."""
+    warns: list[str] = []
+    monkeypatch.setattr(bootstrap.ui, "warn", warns.append)
+    script_questionary(
+        monkeypatch,
+        [
+            (
+                "select",
+                "Who can use transfers?",
+                bootstrap._TRANSFERS_ACCESS_DEPLOYCENTER,
+            ),
+            ("text", "DeployCenter entitlements URL", "https://dc.example.org/e/"),
+            ("text", "DeployCenter service ID", "3"),
+            ("password", "DEPLOYCENTER_API_KEY", "ab'cd"),
+            ("password", "DEPLOYCENTER_API_KEY", 'ab"cd'),
+            ("password", "DEPLOYCENTER_API_KEY", "dc${TOKEN}"),
+            ("password", "DEPLOYCENTER_API_KEY", "ab #cd"),
+            ("password", "DEPLOYCENTER_API_KEY", "dc-key\n"),
+            ("password", "DEPLOYCENTER_API_KEY", "ab{{cd"),
+            ("password", "DEPLOYCENTER_API_KEY", "ab\\cd"),
+            ("password", "DEPLOYCENTER_API_KEY", "Ab3!xY%9-_~é"),
+        ],
+    )
+    vault_backend = AnsibleVaultBackend()
+    bootstrap._ask_transfers_access({}, vault_backend, "transfers")
+    assert vault_backend.component_secrets("transfers") == {
+        "vault_deploycenter_api_key": "Ab3!xY%9-_~é"
+    }
+    assert sum("cannot contain spaces" in w for w in warns) == 7
+
+
+def test_ask_transfers_access_deploycenter_proconnect_asks_the_siret_scope(
+    monkeypatch,
+):
+    """ProConnect sends the siret claim only for the siret scope."""
+    script_questionary(
+        monkeypatch,
+        [
+            (
+                "select",
+                "Who can use transfers?",
+                bootstrap._TRANSFERS_ACCESS_DEPLOYCENTER,
+            ),
+            ("text", "DeployCenter entitlements URL", "https://dc.example.org/e/"),
+            ("text", "DeployCenter service ID", "3"),
+            ("password", "DEPLOYCENTER_API_KEY", "dc-key"),
+        ],
+    )
+    answers: dict = {"OIDC_PROVIDER": "proconnect-prod"}
+    bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["OIDC_RP_SCOPES"] == "openid email siret"
+
+
+@pytest.mark.parametrize(
+    ("recovered", "expected"),
+    [("proconnect-prod", "openid email"), ("keycloak", "openid email siret")],
+)
+def test_ask_transfers_access_leaving_proconnect_drops_the_siret_scope(
+    monkeypatch, recovered, expected
+):
+    """Keycloak rejects an unknown scope (invalid_scope): leaving ProConnect
+    removes the siret scope it added, and warns. A scope set by hand on Keycloak
+    stays."""
+    warns: list[str] = []
+    monkeypatch.setattr(bootstrap.ui, "warn", warns.append)
+    script_questionary(
+        monkeypatch,
+        [("select", "Who can use transfers?", bootstrap._TRANSFERS_ACCESS_ALL)],
+    )
+    answers = {
+        "OIDC_PROVIDER": "keycloak",
+        "OIDC_RP_SCOPES": "openid email siret",
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_STATIC_BACKEND,
+    }
+    bootstrap._ask_transfers_access(
+        answers, AnsibleVaultBackend(), "transfers", recovered
+    )
+    assert answers["OIDC_RP_SCOPES"] == expected
+    assert any("siret scope is removed" in w for w in warns) is (
+        recovered != "keycloak"
+    )
+
+
+@pytest.mark.parametrize("service_id", ["3", '"3"'])
+def test_ask_transfers_access_keeps_hand_written_parameters(monkeypatch, service_id):
+    """A replay that changes nothing keeps the committed lines verbatim: JSON
+    parameters written by hand, a quoted service_id, and claims with spaces."""
+    raw = (
+        f'{{"base_url": "https://dc.example.org/e/", "service_id": {service_id}, '
+        '"api_key": "{{ vault_deploycenter_api_key }}", "oidc_claims": ["siret"]}'
+    )
+    sq = script_questionary(monkeypatch, [])
+    answers = {
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_DEPLOYCENTER_BACKEND,
+        "ENTITLEMENTS_BACKEND_PARAMETERS": raw,
+        "OIDC_STORE_CLAIMS": "email, siret",
+    }
+    with prompts.silent_replay():
+        bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["ENTITLEMENTS_BACKEND_PARAMETERS"] == raw
+    assert answers["OIDC_STORE_CLAIMS"] == "email, siret"
+    assert not sq.prompts
+
+
+def test_ask_transfers_access_always_stores_siret(monkeypatch):
+    """DeployCenter always needs siret, even when oidc_claims lists other claims.
+    An entry that is not a claim name is skipped."""
+    raw = (
+        "{'base_url': 'https://dc.example.org/e/', 'service_id': 3, "
+        "'api_key': '{{ vault_deploycenter_api_key }}', "
+        "'oidc_claims': ['organization', None]}"
+    )
+    script_questionary(monkeypatch, [])
+    answers = {
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_DEPLOYCENTER_BACKEND,
+        "ENTITLEMENTS_BACKEND_PARAMETERS": raw,
+    }
+    with prompts.silent_replay():
+        bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["OIDC_STORE_CLAIMS"] == "siret,organization"
+
+
+@pytest.mark.parametrize("expr", ["{{ dc_service_id }}", "  {{ dc_service_id }}  "])
+def test_ask_transfers_access_keeps_a_recovered_service_id_expression(
+    monkeypatch, expr
+):
+    """A service ID written by hand as a Jinja expression, spaces included, is
+    accepted as the default on an interactive replay, and the line stays verbatim."""
+    raw = (
+        f"{{'base_url': 'https://dc.example.org/e/', 'service_id': '{expr}', "
+        "'api_key': '{{ vault_deploycenter_api_key }}'}"
+    )
+    seen = {}
+    real_ask = bootstrap._ask
+
+    def spy(label, default, **kwargs):
+        if label == "DeployCenter service ID":
+            seen["validate"] = kwargs["validate"]
+        return real_ask(label, default, **kwargs)
+
+    monkeypatch.setattr(bootstrap, "_ask", spy)
+    script_questionary(
+        monkeypatch,
+        [
+            (
+                "select",
+                "Who can use transfers?",
+                bootstrap._TRANSFERS_ACCESS_DEPLOYCENTER,
+            ),
+            ("text", "DeployCenter entitlements URL", "https://dc.example.org/e/"),
+            ("text", "DeployCenter service ID", expr),
+        ],
+    )
+    answers = {
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_DEPLOYCENTER_BACKEND,
+        "ENTITLEMENTS_BACKEND_PARAMETERS": raw,
+    }
+    bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert seen["validate"](expr) is True
+    assert seen["validate"]("1" * 5000) == "Enter a number."
+    assert seen["validate"]("1234567890") is True
+    assert seen["validate"]("") == "Enter a number."
+    assert seen["validate"]("{{ other }}") == "Enter a number."
+    assert answers["ENTITLEMENTS_BACKEND_PARAMETERS"] == raw
+
+
+def test_ask_transfers_access_silent_replay_keeps_a_spaced_service_id(monkeypatch):
+    """st-cli upgrade replays silently: a recovered URL or service ID with
+    spaces around it is kept verbatim."""
+    raw = (
+        "{'base_url': ' https://dc.example.org/e/ ', 'service_id': ' {{ dc_service_id }} ', "
+        "'api_key': '{{ vault_deploycenter_api_key }}'}"
+    )
+    script_questionary(monkeypatch, [])
+    answers = {
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_DEPLOYCENTER_BACKEND,
+        "ENTITLEMENTS_BACKEND_PARAMETERS": raw,
+    }
+    with prompts.silent_replay():
+        bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["ENTITLEMENTS_BACKEND_PARAMETERS"] == raw
+
+
+@pytest.mark.parametrize("raw", ['{"siret": null}', "{[1]: 2}"])
+def test_ask_transfers_access_keeps_unreadable_parameters(monkeypatch, raw):
+    """Parameters that cannot be read are kept, with a warning, and nothing is asked."""
+    sq = script_questionary(monkeypatch, [])
+    answers = {
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_DEPLOYCENTER_BACKEND,
+        "ENTITLEMENTS_BACKEND_PARAMETERS": raw,
+    }
+    with prompts.silent_replay():
+        bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["ENTITLEMENTS_BACKEND_PARAMETERS"] == raw
+    assert not sq.prompts
+
+
+def test_ask_transfers_access_back_to_everyone_resets_the_parameters(monkeypatch):
+    """The static backend rejects the DeployCenter parameters, and the merge
+    never deletes a line: the line is overwritten with {}."""
+    script_questionary(
+        monkeypatch,
+        [("select", "Who can use transfers?", bootstrap._TRANSFERS_ACCESS_ALL)],
+    )
+    answers = {
+        "OIDC_CREATE_USER": "true",
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_DEPLOYCENTER_BACKEND,
+        "ENTITLEMENTS_BACKEND_PARAMETERS": "{'base_url': 'https://dc.example.org/e/'}",
+    }
+    bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["ENTITLEMENTS_BACKEND"] == bootstrap._TRANSFERS_STATIC_BACKEND
+    body = envrender.render_env("transfers", "transfers", answers)[
+        "st_transfers_backend_env"
+    ]
+    assert "ENTITLEMENTS_BACKEND_PARAMETERS={}" in body
+
+
+def test_ask_transfers_access_keeps_the_static_parameters(monkeypatch):
+    """Parameters of the static backend (an operator closing the instance) stay."""
+    raw = "{'entitlements': {'can_access': {'result': False}}}"
+    script_questionary(
+        monkeypatch,
+        [("select", "Who can use transfers?", bootstrap._TRANSFERS_ACCESS_ALL)],
+    )
+    answers = {
+        "ENTITLEMENTS_BACKEND": bootstrap._TRANSFERS_STATIC_BACKEND,
+        "ENTITLEMENTS_BACKEND_PARAMETERS": raw,
+    }
+    bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["ENTITLEMENTS_BACKEND_PARAMETERS"] == raw
+
+
+def test_ask_transfers_access_keeps_a_custom_backend(monkeypatch):
+    """A backend the operator set by hand is neither of the two choices: the
+    replay keeps it and asks nothing."""
+    sq = script_questionary(monkeypatch, [])
+    answers = {"ENTITLEMENTS_BACKEND": "custom.backends.Mine"}
+    bootstrap._ask_transfers_access(answers, AnsibleVaultBackend(), "transfers")
+    assert answers["ENTITLEMENTS_BACKEND"] == "custom.backends.Mine"
+    assert not sq.asked("select", "Who can use transfers?")

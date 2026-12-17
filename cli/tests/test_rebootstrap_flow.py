@@ -587,6 +587,69 @@ def test_transfers_replay_keeps_a_hand_edited_worker_broker_url(repo, monkeypatc
     assert (repo / "transfers/prod/transfers/vault.yml").read_bytes() == vault_before
 
 
+def test_transfers_replay_keeps_the_access_choice(repo, monkeypatch):
+    """A DeployCenter unit with the operator's OIDC_CREATE_USER=false replays
+    silently: no select, no API key prompt, vars.yml and vault.yml unchanged."""
+    seed_creds(repo)
+    sq1 = script_questionary(monkeypatch, transfers_first_run_script(deploycenter=True))
+    bootstrap.bootstrap("transfers", "prod")
+    assert not sq1._scripts, f"unconsumed scripts: {sq1._scripts}"
+
+    vars_path = repo / "transfers/prod/transfers/vars.yml"
+    vault_path = repo / "transfers/prod/transfers/vault.yml"
+    vars_path.write_text(
+        vars_path.read_text().replace("OIDC_CREATE_USER=true", "OIDC_CREATE_USER=false")
+    )
+    vars_before = vars_path.read_text()
+    vault_before = vault_path.read_bytes()
+
+    m = manifest.load_manifest()
+    for u in m.units:
+        u.bootstrapped_with = "0.0.1"
+    manifest.save_manifest(m)
+
+    sq2 = script_questionary(monkeypatch, [])
+    bootstrap.bootstrap("transfers", "prod", replay=bootstrap.ReplayAction.SILENT)
+    assert not sq2._scripts, f"unconsumed scripts: {sq2._scripts}"
+    assert not sq2.asked("select", "Who can use transfers?")
+    assert not sq2.asked("password", "DEPLOYCENTER_API_KEY")
+    assert vars_path.read_text() == vars_before
+    assert vault_path.read_bytes() == vault_before
+
+
+def test_transfers_replay_asks_access_on_a_pre_fix_unit(repo, monkeypatch):
+    """A unit bootstrapped before the question has neither OIDC_CREATE_USER nor
+    ENTITLEMENTS_BACKEND. Its first users could never sign in. A silent replay
+    asks the access question and writes OIDC_CREATE_USER=true."""
+    seed_creds(repo)
+    sq1 = script_questionary(monkeypatch, transfers_first_run_script())
+    bootstrap.bootstrap("transfers", "prod")
+    assert not sq1._scripts, f"unconsumed scripts: {sq1._scripts}"
+
+    vars_path = repo / "transfers/prod/transfers/vars.yml"
+    text = vars_path.read_text()
+    text = re.sub(r"\n *OIDC_CREATE_USER=[^\n]*", "", text)
+    text = re.sub(r"\n *ENTITLEMENTS_BACKEND=[^\n]*", "", text)
+    vars_path.write_text(text)
+
+    m = manifest.load_manifest()
+    for u in m.units:
+        u.bootstrapped_with = "0.0.1"
+    manifest.save_manifest(m)
+
+    sq2 = script_questionary(
+        monkeypatch,
+        [("select", "Who can use transfers?", bootstrap._TRANSFERS_ACCESS_ALL)],
+    )
+    bootstrap.bootstrap("transfers", "prod", replay=bootstrap.ReplayAction.SILENT)
+    assert not sq2._scripts, f"unconsumed scripts: {sq2._scripts}"
+    backend = tree.load_vars("transfers", "prod", "transfers")[
+        "st_transfers_backend_env"
+    ]
+    assert "OIDC_CREATE_USER=true" in backend
+    assert f"ENTITLEMENTS_BACKEND={bootstrap._TRANSFERS_STATIC_BACKEND}" in backend
+
+
 def test_transfers_replay_fixes_a_scheme_less_drive_base_url(repo, monkeypatch):
     """A unit bootstrapped before the fix may carry a DRIVE_BASE_URL without a
     scheme and no TRANSFERS_FRONTEND_DRIVE_ORIGIN. A silent replay adds the

@@ -67,3 +67,9 @@ flags:
     reason: "The Drive file picker needs an absolute DRIVE_BASE_URL and the Drive origin in the frontend CSP. The replay adds https:// to a scheme-less DRIVE_BASE_URL and writes TRANSFERS_FRONTEND_DRIVE_ORIGIN."
     warnings:
       - "If TRANSFERS_FRONTEND_S3_ORIGIN carries the Drive origin as a workaround, the replay keeps it. Remove it from that line in st_transfers_frontend_env once the transfers image includes fix/drive-csp-origin."
+  - version: "next"
+    apps: [transfers]
+    components: [transfers]
+    reason: "Transfers defaults OIDC_CREATE_USER to False, so every first login was rejected. The replay writes OIDC_CREATE_USER=true when the env has no value, and asks who can use the instance when ENTITLEMENTS_BACKEND is not set: every user of the identity provider, or the organisations entitled in DeployCenter."
+    warnings:
+      - "With the hashi_vault backend, choosing DeployCenter access asks the OpenBao path of DEPLOYCENTER_API_KEY: create the secret there before the deploy. The key cannot contain spaces, line breaks, quotes, a backslash, $, # or braces, and the path cannot contain a quote or a backslash."

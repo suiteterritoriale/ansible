@@ -1,0 +1,4 @@
+bugfixes:
+  - "st-cli - ``st-cli bootstrap transfers`` writes ``OIDC_CREATE_USER=true`` on a new unit, and ``st-cli upgrade`` writes it on a unit that has no value. Transfers defaults it to ``False``, so every first login was rejected. A replay keeps the value the operator set, ``false`` included (https://github.com/suiteterritoriale/ansible/issues/183)."
+minor_changes:
+  - "st-cli - ``st-cli bootstrap transfers`` asks who can use the instance: every user of the identity provider (``StaticEntitlementsBackend``), or only the organisations entitled in DeployCenter (``DeployCenterEntitlementsBackend``, with its entitlements URL, service ID and API key). DeployCenter access stores the ``siret`` claim, and asks the ``siret`` scope with ProConnect. The choice is kept on replay."

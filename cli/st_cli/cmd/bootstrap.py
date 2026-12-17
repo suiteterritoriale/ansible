@@ -6,6 +6,7 @@ deploy / skip / external prompt per dependency, then write the tree.
 
 from __future__ import annotations
 
+import ast
 import enum
 import re
 from contextlib import nullcontext
@@ -81,6 +82,14 @@ _EMAIL_APPS = {"drive", "meet", "docs", "transfers", "conversations"}
 # Upstream reads only the discrete DB_* vars and ignores DATABASE_URL, so
 # `_ask_db` shows no "Database configuration:" select for these apps.
 _DISCRETE_DB_APPS = {"conversations"}
+_TRANSFERS_ACCESS_ALL = "Every user the identity provider signs in"
+_TRANSFERS_ACCESS_DEPLOYCENTER = "Only the organisations entitled in DeployCenter"
+_TRANSFERS_STATIC_BACKEND = (
+    "core.entitlements.backends.static.StaticEntitlementsBackend"
+)
+_TRANSFERS_DEPLOYCENTER_BACKEND = (
+    "core.entitlements.backends.deploycenter.DeployCenterEntitlementsBackend"
+)
 
 # Inverse of _ask_keycloak's "jdbc:postgresql://host:port/name" composition, so
 # the 3 separate DB prompts can be pre-filled from the single recovered
@@ -514,6 +523,149 @@ def _ask_transfers_scanner(
         "SCAN_PENDING_REAP_MINUTES",
         "SCAN_PENDING_REAP_MINUTES (optional; upstream 15)",
     )
+
+
+def _ask_deploycenter_key() -> str:
+    """Prompt the DeployCenter API key. It goes through Ansible (``{{``),
+    python-dotenv (``${...}``, `` #``, line breaks) and the quoted Python
+    literal transfers reads: refuse the characters any of them would change."""
+    while True:
+        key = _password("DEPLOYCENTER_API_KEY")
+        if key.isprintable() and not set(key) & set(" '\"\\$#{}"):
+            return key
+        ui.warn(
+            "The DeployCenter API key cannot contain spaces, line breaks, quotes, "
+            "a backslash, $, # or braces."
+        )
+
+
+def _ask_transfers_access(
+    answers: dict,
+    backend: SecretBackend,
+    component: str,
+    recovered_provider: str = "",
+) -> None:
+    """Who can use transfers: every user of the identity provider, or only the
+    organisations entitled in DeployCenter.
+
+    Transfers defaults ``OIDC_CREATE_USER`` to false, so every first login was
+    rejected. A new unit writes true. A replay keeps the operator's value,
+    false included: false is how an instance in use stops new sign-ups. Access
+    is set by ``ENTITLEMENTS_BACKEND``, written explicitly in both cases so a
+    replay recovers the choice. A backend set by hand is kept.
+
+    ``ENTITLEMENTS_BACKEND_PARAMETERS`` is read by transfers with
+    ``ast.literal_eval``, so it is written as a Python literal, and kept as
+    committed when nothing changed.
+    """
+    answers.setdefault("OIDC_CREATE_USER", "true")
+    proconnect = str(answers.get("OIDC_PROVIDER", "")).startswith("proconnect")
+    if str(recovered_provider).startswith("proconnect") and not proconnect:
+        # Switched away from ProConnect: other providers reject the siret scope.
+        scopes = str(answers.get("OIDC_RP_SCOPES", "")).split()
+        if "siret" in scopes:
+            kept = [s for s in scopes if s != "siret"]
+            answers["OIDC_RP_SCOPES"] = " ".join(kept) or "openid email"
+            ui.warn(
+                "The siret scope is removed from OIDC_RP_SCOPES. With DeployCenter, "
+                "the new provider must send the siret claim."
+            )
+    recovered = answers.get("ENTITLEMENTS_BACKEND")
+    if recovered not in (
+        None,
+        _TRANSFERS_STATIC_BACKEND,
+        _TRANSFERS_DEPLOYCENTER_BACKEND,
+    ):
+        ui.warn(f"ENTITLEMENTS_BACKEND={recovered} is kept as is.")
+        return
+    access = _ask_select(
+        "Who can use transfers?",
+        [_TRANSFERS_ACCESS_ALL, _TRANSFERS_ACCESS_DEPLOYCENTER],
+        default=(
+            _TRANSFERS_ACCESS_DEPLOYCENTER
+            if recovered == _TRANSFERS_DEPLOYCENTER_BACKEND
+            else _TRANSFERS_ACCESS_ALL
+        ),
+        # A unit bootstrapped before this question never made the choice.
+        auto=recovered is not None,
+    )
+    raw = answers.get("ENTITLEMENTS_BACKEND_PARAMETERS", "")
+    if access == _TRANSFERS_ACCESS_ALL:
+        answers["ENTITLEMENTS_BACKEND"] = _TRANSFERS_STATIC_BACKEND
+        if proconnect:
+            ui.warn("Every ProConnect agent can sign in to transfers.")
+        if recovered == _TRANSFERS_DEPLOYCENTER_BACKEND and raw:
+            # The static backend rejects the DeployCenter parameters, and the
+            # merge never deletes a line: overwrite it in place.
+            answers["ENTITLEMENTS_BACKEND_PARAMETERS"] = "{}"
+            vault_hint = (
+                " Remove vault_deploycenter_api_key from vault.yml by hand."
+                if backend.prompts_values()
+                else ""
+            )
+            ui.warn(f"The DeployCenter parameters are replaced by {{}}.{vault_hint}")
+        return
+    answers["ENTITLEMENTS_BACKEND"] = _TRANSFERS_DEPLOYCENTER_BACKEND
+    params: object = {}
+    if raw and recovered == _TRANSFERS_DEPLOYCENTER_BACKEND:
+        try:
+            params = ast.literal_eval(raw)
+        except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+            params = None
+        if not isinstance(params, dict):
+            ui.warn("ENTITLEMENTS_BACKEND_PARAMETERS cannot be read: kept as is.")
+            return
+    before = dict(params)
+    # _ask strips the answer: a recovered value is kept as written when the
+    # operator accepts it.
+    recalled_url = str(params.get("base_url", "")).strip()
+    base_url = _ask(
+        "DeployCenter entitlements URL",
+        _recall(params, "base_url"),
+        placeholder="https://deploycenter.example.org/api/v1.0/entitlements/",
+    )
+    if base_url != recalled_url:
+        params["base_url"] = base_url
+    if not base_url.startswith("https://"):
+        ui.warn("The DeployCenter API key travels in cleartext without https.")
+    recalled_id = str(params["service_id"]).strip() if "service_id" in params else None
+    service_id = _ask(
+        "DeployCenter service ID",
+        _recall(params, "service_id"),
+        # A recovered value is kept as is, a Jinja expression included.
+        validate=lambda text: (
+            re.fullmatch(r"[0-9]{1,18}", text.strip()) is not None
+            or (text.strip() != "" and text.strip() == recalled_id)
+            or "Enter a number."
+        ),
+    )
+    if service_id != recalled_id:
+        params["service_id"] = int(service_id)
+    if "api_key" in params:
+        answers["DEPLOYCENTER_API_KEY"] = params["api_key"]
+    _ask_secret(
+        answers, backend, "DEPLOYCENTER_API_KEY", component, gen=_ask_deploycenter_key
+    )
+    params["api_key"] = answers.pop("DEPLOYCENTER_API_KEY")
+    if params != before:
+        answers["ENTITLEMENTS_BACKEND_PARAMETERS"] = repr(params)
+    # DeployCenter looks organisations up by the siret claim, so the user
+    # record must store it, and ProConnect only sends it for the siret scope.
+    claims = [
+        c.strip()
+        for c in str(answers.get("OIDC_STORE_CLAIMS", "")).split(",")
+        if c.strip()
+    ]
+    extra = params.get("oidc_claims")
+    extra = extra if isinstance(extra, list) else []
+    wanted = ["siret", *(c for c in extra if isinstance(c, str))]
+    added = [c for c in dict.fromkeys(wanted) if c not in claims]
+    if added:
+        answers["OIDC_STORE_CLAIMS"] = ",".join([*claims, *added])
+    if proconnect:
+        scopes = str(answers.get("OIDC_RP_SCOPES") or "openid email").split()
+        if "siret" not in scopes:
+            answers["OIDC_RP_SCOPES"] = " ".join([*scopes, "siret"])
 
 
 def _ask_cadvisor(label: str, default: bool = True) -> bool:
@@ -1255,7 +1407,10 @@ def _ask_core(meta, backend: SecretBackend, answers: dict | None = None) -> dict
         )
         _ask_secret(answers, backend, "AI_API_KEY", core_key)
 
+    recovered_provider = recover.recover_oidc(answers)[0] or ""
     _ask_oidc(answers, backend, core_key)
+    if app == "transfers":
+        _ask_transfers_access(answers, backend, core_key, recovered_provider)
     _ask_email(answers, backend, core_key, app)
     if app == "docs" and answers.get("DJANGO_EMAIL_HOST"):
         answers["DJANGO_EMAIL_LOGO_IMG"] = (

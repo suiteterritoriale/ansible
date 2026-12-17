@@ -36,6 +36,27 @@ Login is OIDC (mozilla-django-oidc), wired to your identity provider through
 `st-cli bootstrap transfers` questionnaire supports Keycloak, ProConnect
 (integration / production) and a custom issuer, exactly like Drive and Meet.
 
+`st-cli bootstrap transfers` writes `OIDC_CREATE_USER=true` on a new unit, so the
+first login creates the user. A replay keeps the committed value: set it to `false`
+to stop new sign-ups on an instance in use.
+
+Access is set by `ENTITLEMENTS_BACKEND`, asked at bootstrap:
+
+- every user of the identity provider (`StaticEntitlementsBackend`, the upstream
+  default). With ProConnect, that is every ProConnect agent.
+- only the organisations entitled in DeployCenter (`DeployCenterEntitlementsBackend`).
+  st-cli asks the DeployCenter entitlements URL (the full endpoint, for example
+  `https://deploycenter.example.org/api/v1.0/entitlements/`), the service ID and the
+  API key, and writes `ENTITLEMENTS_BACKEND_PARAMETERS`. The key, in the vault or in
+  OpenBao, cannot contain spaces, line breaks, quotes, a backslash, `$`, `#` or braces,
+  and its OpenBao path cannot contain a quote or a backslash. Organisations are looked up by SIRET: st-cli
+  adds `siret` to `OIDC_STORE_CLAIMS`, and to `OIDC_RP_SCOPES` with ProConnect. With
+  Keycloak or a custom provider, the `siret` claim must be in the userinfo.
+
+A backend set by hand is kept. Going back from DeployCenter to every user writes
+`ENTITLEMENTS_BACKEND_PARAMETERS={}`. With ansible-vault, remove
+`vault_deploycenter_api_key` from `vault.yml` by hand.
+
 ## Client IPs behind the balancer
 
 `TRANSFERS_FRONTEND_TRUSTED_PROXIES` names the proxies whose `X-Forwarded-For` Caddy
