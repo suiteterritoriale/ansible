@@ -493,6 +493,23 @@ def contacts_first_run_script() -> list[tuple]:
     ]
 
 
+def deploycenter_first_run_script() -> list[tuple]:
+    return [
+        ("select", "Secret backend:", "ansible-vault"),
+        ("text", "deploycenter host(s)", "10.0.0.14"),
+        ("text", "Public domain for deploycenter", "deploycenter.example.org"),
+        ("select", "Database configuration:", "DATABASE_URL"),
+        ("text", "DATABASE_URL", "postgres://deploycenter"),
+        ("text", "REDIS_URL", "redis://redis:6379/0"),
+        ("select", "Identity provider:", "keycloak"),
+        ("text", "Keycloak base URL", "https://idp.example.org"),
+        ("text", "Keycloak realm", "master"),
+        ("text", "OIDC_RP_CLIENT_ID", "deploycenter-client-id"),
+        ("password", "OIDC_RP_CLIENT_SECRET", "oidc-secret"),
+        ("confirm", "cadvisor", True),
+    ]
+
+
 def messages_first_run_script(
     *,
     db_mode: str = "url",

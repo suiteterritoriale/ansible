@@ -1,0 +1,51 @@
+---
+- name: "Deploy contacts workers."
+  hosts: contacts_workers
+  tasks:
+    - name: "Install contacts workers base."
+      become: true
+      become_user: root
+      ansible.builtin.import_role:
+        name: suitenumerique.st.contacts
+
+    # NOTE: Splitting in two tasks is not mandatory, you could also play
+    # the whole thing as root by appending the variables on the first task.
+    # This setup is useful for CI/CD pipelines without root access.
+    - name: "Deploy contacts workers application."
+      become: true
+      become_user: contacts
+      become_method: ansible.builtin.sudo
+      become_flags: "-i"
+      ansible.builtin.import_role:
+        name: suitenumerique.st.contacts
+        tasks_from: deploy.yml
+      vars:
+        st_contacts_workers_enabled: true
+        st_contacts_tag: main # no release yet, check https://github.com/suiteterritoriale/contacts
+        st_contacts_workers_rollback_enabled: true
+        st_contacts_workers_env: |
+          DJANGO_CONFIGURATION=Production
+          DJANGO_SECRET_KEY=changeme
+          DJANGO_ALLOWED_HOSTS=contacts.example.com
+          DJANGO_CSRF_TRUSTED_ORIGINS=https://contacts.example.com
+          SALT_KEY=changeme
+          NUM_PROXIES=1
+          DB_HOST=db.example.com
+          DB_NAME=contacts
+          DB_USER=contacts
+          DB_PASSWORD=changeme
+          DB_PORT=5432
+          REDIS_URL=redis://redis.example.com:6379/1
+          DRAMATIQ_BROKER_URL=redis://redis.example.com:6379/0
+          DRAMATIQ_RESULT_BACKEND_URL=redis://redis.example.com:6379/2
+          OIDC_RP_CLIENT_ID=contacts
+          OIDC_RP_CLIENT_SECRET=changeme
+          OIDC_RP_SCOPES=openid email
+          OIDC_OP_JWKS_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/certs
+          OIDC_OP_AUTHORIZATION_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/auth
+          OIDC_OP_TOKEN_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/token
+          OIDC_OP_USER_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/userinfo
+          OIDC_OP_LOGOUT_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/logout
+          LOGIN_REDIRECT_URL=https://contacts.example.com
+          LOGIN_REDIRECT_URL_FAILURE=https://contacts.example.com
+          LOGOUT_REDIRECT_URL=https://contacts.example.com

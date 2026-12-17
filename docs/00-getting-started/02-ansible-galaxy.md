@@ -106,14 +106,16 @@ multiple roles can run **on the same host** without conflicting. The defaults ar
 | `docs` | `1106` | `50600` |
 | `conversations` | `1109` | `50900` |
 | `contacts` | `1111` | `51100` |
+| `deploycenter` | `1112` | `51200` |
 
 Each role owns a `50<n>00`–`50<n>99` port block (where `<n>` is the role's index — drive
 `1`, keycloak `2`, meet `3`, messages `4`, projects `5`, docs `6`, conversations `9`). The
 frontend sits at `50<n>00`, auxiliary services increment from there (e.g. `messages`
 mpa/rspamd on `50402`–`50404`, pymta on `50425`), and cAdvisor is
 pinned at `50<n>99`. This layout leaves room to grow: an 11th–20th role would carry into
-`51<n>00` (and UIDs into `111<n>`): contacts (index `11`) owns `51100`–`51199` and UID `1111`. You can still override any `st_<role>_uid` or
-`st_<role>_port` to fit your own numbering scheme:
+`51<n>00` (and UIDs into `111<n>`): contacts (index `11`) owns `51100`–`51199` and UID `1111`, and
+deploycenter (index `12`) owns `51200`–`51299` and UID `1112`. You can still override any
+`st_<role>_uid` or `st_<role>_port` to fit your own numbering scheme:
 
 ```yaml
 st_keycloak_uid: 1102

@@ -1,0 +1,59 @@
+---
+- name: "Deploy deploycenter."
+  hosts: deploycenter
+  serial: 1
+  tasks:
+    - name: "Install deploycenter base."
+      become: true
+      become_user: root
+      ansible.builtin.import_role:
+        name: suitenumerique.st.deploycenter
+
+    # NOTE: Splitting in two tasks is not mandatory, you could also play
+    # the whole thing as root by appending the variables on the first task.
+    # This setup is useful for CI/CD pipelines without root access.
+    - name: "Deploy deploycenter application."
+      become: true
+      become_user: deploycenter
+      become_method: ansible.builtin.sudo
+      become_flags: "-i"
+      ansible.builtin.import_role:
+        name: suitenumerique.st.deploycenter
+        tasks_from: deploy.yml
+      vars:
+        st_deploycenter_enabled: true
+        st_deploycenter_rollback_enabled: "{{ true if inventory_hostname == ansible_play_hosts_all[0] else false }}"
+        st_deploycenter_public_host: deploycenter.example.com
+        st_deploycenter_tag: main # no release yet, check https://github.com/suiteterritoriale/deploycenter
+        st_deploycenter_backend_run_migrations: "{{ true if inventory_hostname == ansible_play_hosts_all[0] else false }}"
+        st_deploycenter_backend_env: |
+          DJANGO_SECRET_KEY=changeme
+          DJANGO_ALLOWED_HOSTS=deploycenter.example.com
+          DJANGO_CSRF_TRUSTED_ORIGINS=https://deploycenter.example.com
+          DJANGO_ADMIN_URL=admin
+          DB_HOST=db.example.com
+          DB_NAME=deploycenter
+          DB_USER=deploycenter
+          DB_PASSWORD=changeme
+          DB_PORT=5432
+          REDIS_URL=redis://redis.example.com:6379/1
+          API_PUBLIC_URL=https://deploycenter.example.com/api/v1.0/
+          OIDC_RP_CLIENT_ID=deploycenter
+          OIDC_RP_CLIENT_SECRET=changeme
+          OIDC_RP_SCOPES=openid email
+          OIDC_OP_JWKS_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/certs
+          OIDC_OP_AUTHORIZATION_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/auth
+          OIDC_OP_TOKEN_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/token
+          OIDC_OP_USER_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/userinfo
+          OIDC_OP_LOGOUT_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/logout
+          LOGIN_REDIRECT_URL=https://deploycenter.example.com
+          LOGIN_REDIRECT_URL_FAILURE=https://deploycenter.example.com
+          LOGOUT_REDIRECT_URL=https://deploycenter.example.com
+        st_deploycenter_frontend_env: |
+          DEPLOYCENTER_BACKEND_SERVER=deploycenter-backend:8000
+          DJANGO_ADMIN_URL=admin
+          # Load balancer range: trusted proxy only (default: no proxy trusted).
+          # DEPLOYCENTER_TRUSTED_PROXIES=203.0.113.0/24
+          # Operator network allowed on the Django admin URL (default: allow all). Never set it empty.
+          # DEPLOYCENTER_ADMIN_IP_ALLOWLIST=198.51.100.0/24
+        st_deploycenter_cadvisor_enabled: true

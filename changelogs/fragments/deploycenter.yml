@@ -1,0 +1,4 @@
+minor_changes:
+  - "deploycenter: add a ``deploycenter`` role that deploys the Deploy Center application (suiteterritoriale/deploycenter) as a frontend (Caddy) + backend core on the rootless podman base. The images default to the upstream ``main`` tag, because Deploy Center has no release yet."
+  - "cli: add ``deploycenter`` app support to bootstrap: no S3, SMTP or worker prompts."
+  - "docs: add the example playbooks and the inventory groups of ``contacts`` (with its workers) and ``deploycenter`` to the full high availability example."

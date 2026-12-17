@@ -1,0 +1,16 @@
+---
+- name: "Deploy deploycenter."
+  ansible.builtin.import_tasks: deploy/deploycenter.yml
+  when: st_deploycenter_enabled
+  tags: ['deploycenter_deploycenter']
+
+- name: "Create cadvisor application."
+  when: st_deploycenter_cadvisor_enabled
+  tags: ['deploycenter_cadvisor']
+  ansible.builtin.import_role:
+    name: suitenumerique.st.podman
+    tasks_from: application.yml
+  vars:
+    st_podman_user: "deploycenter"
+    st_podman_application_name: "cadvisor"
+    st_podman_application_compose_template: monitoring/compose_cadvisor.yaml.j2

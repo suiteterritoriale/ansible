@@ -15,6 +15,7 @@ from helpers import (
     accept_defaults,
     contacts_first_run_script,
     conversations_first_run_script,
+    deploycenter_first_run_script,
     docs_first_run_script,
     drive_first_run_script,
     file_scanner_first_run_script,
@@ -382,6 +383,86 @@ def test_contacts_round_trip_byte_identical(repo, monkeypatch):
     assert not sq3.select_calls, f"a select fired: {sq3.select_calls}"
     assert vars_path.read_text() == core_vars_before
     assert vault_path.read_bytes() == core_vault_before
+
+
+def test_deploycenter_round_trip_byte_identical(repo, monkeypatch):
+    """A deploycenter bootstrap asks no S3, SMTP or workers question, emits no
+    CELERY_*, DRAMATIQ_* or DJANGO_CONFIGURATION key, and stays byte-identical
+    across a Modify replay and a later Silent replay."""
+    seed_creds(repo)
+    sq1 = script_questionary(monkeypatch, deploycenter_first_run_script())
+    bootstrap.bootstrap("deploycenter", "prod")
+    assert not sq1._scripts, f"unconsumed scripts: {sq1._scripts}"
+    assert not sq1.asked("text", "AWS_S3_ENDPOINT_URL")
+    assert not sq1.asked("text", "workers (leave blank")
+    assert not sq1.asked("confirm", "Configure transactional email (SMTP) settings?")
+
+    vars_path = repo / "deploycenter/prod/deploycenter/vars.yml"
+    vault_path = repo / "deploycenter/prod/deploycenter/vault.yml"
+    core_vars_before = vars_path.read_text()
+    core_vault_before = vault_path.read_bytes()
+
+    assert "st_deploycenter_public_host: deploycenter.example.org" in core_vars_before
+    assert "DJANGO_SETTINGS_MODULE=deploycenter.settings" in core_vars_before
+    assert "API_PUBLIC_URL=https://deploycenter.example.org/api/v1.0/" in (
+        core_vars_before
+    )
+    assert "DEPLOYCENTER_BACKEND_SERVER=deploycenter-backend:8000" in core_vars_before
+    assert "DEPLOYCENTER_TRUSTED_PROXIES=private_ranges" in core_vars_before
+    for absent in ("CELERY_", "DRAMATIQ_", "DJANGO_CONFIGURATION", "AWS_S3_"):
+        assert absent not in core_vars_before
+
+    sq2 = accept_defaults(monkeypatch)
+    bootstrap.bootstrap("deploycenter", "prod", replay=bootstrap.ReplayAction.MODIFY)
+    assert not sq2._scripts, f"unconsumed scripts: {sq2._scripts}"
+    assert vars_path.read_text() == core_vars_before
+    assert vault_path.read_bytes() == core_vault_before
+
+    m = manifest.load_manifest()
+    for u in m.units:
+        u.bootstrapped_with = "0.0.1"
+    manifest.save_manifest(m)
+
+    sq3 = script_questionary(monkeypatch, [])
+    bootstrap.bootstrap("deploycenter", "prod", replay=bootstrap.ReplayAction.SILENT)
+    assert not sq3._scripts, f"unconsumed scripts: {sq3._scripts}"
+    assert not sq3.select_calls, f"a select fired: {sq3.select_calls}"
+    assert vars_path.read_text() == core_vars_before
+    assert vault_path.read_bytes() == core_vault_before
+
+
+def test_deploycenter_api_public_url_follows_domain_change_only(repo, monkeypatch):
+    """A new public domain recomputes API_PUBLIC_URL; an Enter-through replay keeps a
+    hand-edited value."""
+    seed_creds(repo)
+    script_questionary(monkeypatch, deploycenter_first_run_script())
+    bootstrap.bootstrap("deploycenter", "prod")
+
+    accept_defaults(
+        monkeypatch,
+        [("text", "Public domain for deploycenter", "new.example.org")],
+    )
+    bootstrap.bootstrap("deploycenter", "prod", replay=bootstrap.ReplayAction.MODIFY)
+    data = tree.load_vars("deploycenter", "prod", "deploycenter")
+    blob = str(data["st_deploycenter_backend_env"])
+    assert "API_PUBLIC_URL=https://new.example.org/api/v1.0/" in blob
+
+    edited = "API_PUBLIC_URL=https://api.custom.example.org/v2/"
+    data["st_deploycenter_backend_env"] = LiteralScalarString(
+        blob.replace("API_PUBLIC_URL=https://new.example.org/api/v1.0/", edited)
+    )
+    tree.save_vars("deploycenter", "prod", "deploycenter", data)
+
+    sq = accept_defaults(monkeypatch)
+    bootstrap.bootstrap("deploycenter", "prod", replay=bootstrap.ReplayAction.MODIFY)
+    assert not sq._scripts, f"unconsumed scripts: {sq._scripts}"
+    new_blob = str(
+        tree.load_vars("deploycenter", "prod", "deploycenter")[
+            "st_deploycenter_backend_env"
+        ]
+    )
+    assert edited in new_blob
+    assert "API_PUBLIC_URL=https://new.example.org" not in new_blob
 
 
 def test_conversations_round_trip_byte_identical(repo, monkeypatch):
