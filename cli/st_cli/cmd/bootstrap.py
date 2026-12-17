@@ -1015,9 +1015,11 @@ def _ask_core(meta, backend: SecretBackend, answers: dict | None = None) -> dict
         {
             "DOMAIN": domain,
             "DJANGO_SETTINGS_MODULE": f"{app}.settings",
-            "DJANGO_CONFIGURATION": "Production",
         }
     )
+    # The deploycenter role sets DJANGO_CONFIGURATION in its compose file.
+    if app != "deploycenter":
+        answers["DJANGO_CONFIGURATION"] = "Production"
     if app == "meet":
         # Single source of truth: every public-domain var references
         # st_meet_public_host so the operator changes the domain in one place.
@@ -1069,6 +1071,8 @@ def _ask_core(meta, backend: SecretBackend, answers: dict | None = None) -> dict
             "LOGIN_REDIRECT_URL_FAILURE": f"https://{domain}/",
             "LOGOUT_REDIRECT_URL": f"https://{domain}/",
         }
+    if app == "deploycenter":
+        derived["API_PUBLIC_URL"] = f"https://{domain}/api/v1.0/"
     # A changed DOMAIN rebuilds every derived key; otherwise a recovered
     # hand-edit wins over the recomputed default.
     if recovered_domain and domain != recovered_domain:
@@ -1109,7 +1113,8 @@ def _ask_core(meta, backend: SecretBackend, answers: dict | None = None) -> dict
         # cache Redis, and keep a committed value, like transfers.
         answers.setdefault("DRAMATIQ_BROKER_URL", answers["REDIS_URL"])
         answers.setdefault("DRAMATIQ_RESULT_BACKEND_URL", answers["REDIS_URL"])
-    else:
+    elif app != "deploycenter":
+        # deploycenter has no worker: it needs no broker URL.
         answers["CELERY_BROKER_URL"] = answers["REDIS_URL"]
     if app == "conversations":
         # Upstream waits on the document-parse task result, so it needs a result backend.
@@ -1117,8 +1122,8 @@ def _ask_core(meta, backend: SecretBackend, answers: dict | None = None) -> dict
 
     # messages does NOT use the django-lasuite default S3 storage (AWS_S3_*). It
     # uses STORAGE_MESSAGE_* instead (see _ask_messages_storage), so skip the S3
-    # questionnaire entirely for it. contacts stores nothing in S3.
-    if app not in ("messages", "contacts"):
+    # questionnaire entirely for it. contacts and deploycenter store nothing in S3.
+    if app not in ("messages", "contacts", "deploycenter"):
         # Every app keeps the literal endpoint and bucket in the backend blob.
         endpoint = _ask(
             "AWS_S3_ENDPOINT_URL",

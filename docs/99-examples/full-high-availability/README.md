@@ -28,9 +28,12 @@ forwards port `:25` to pymta with the PROXY protocol.
      │      │     ├── workers (1)
      │      │     └── mpa (1)
      │      ├── pymta (1+2)
-     │      └── meet (1+2)
-     │      └── conversations (1+2)
-     │            └── workers (1)
+     │      ├── meet (1+2)
+     │      ├── conversations (1+2)
+     │      │     └── workers (1)
+     │      ├── contacts (1+2)
+     │      │     └── workers (1)
+     │      └── deploycenter (1+2)
      │
      ├─── socks-proxy (1+2, public IPs)
      │
@@ -57,6 +60,9 @@ forwards port `:25` to pymta with the PROXY protocol.
 | egress | | x | | |
 | conversations | x | x | | x |
 | conversations workers | x | x | | x |
+| contacts | x | x | | |
+| contacts workers | x | x | | |
+| deploycenter | x | x | | |
 
 > [!NOTE]
 > LiveKit ships with a co-located valkey (redis-compatible) in its compose stack, and when egress runs on the
@@ -95,6 +101,9 @@ first host stays on the new version and the second can be debugged manually.
 | playbook_egress.yml | egress | 1 | - | meet (egress) |
 | playbook_conversations.yml | conversations | 2 | 1 | conversations |
 | playbook_conversations_workers.yml | conversations_workers | 1 | - | conversations (workers) |
+| playbook_contacts.yml | contacts | 2 | 1 | contacts |
+| playbook_contacts_workers.yml | contacts_workers | 1 | - | contacts (workers) |
+| playbook_deploycenter.yml | deploycenter | 2 | 1 | deploycenter |
 
 Each workers playbook deploys one host. Celery beat runs inside the worker, so a second host
 with beat runs every periodic task twice. To add workers hosts, set
@@ -103,6 +112,8 @@ with beat runs every periodic task twice. To add workers hosts, set
 ```yaml
 st_messages_workers_beat_enabled: "{{ true if inventory_hostname == ansible_play_hosts_all[0] else false }}"
 ```
+
+The contacts workers run Dramatiq without beat. You can add contacts workers hosts with no change.
 
 `ansible_play_hosts_all` lists every host of the play, also under `serial: 1`, so the expression
 picks the same host in each batch. The st-cli scaffold sets this expression by itself.

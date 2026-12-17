@@ -343,6 +343,33 @@ def test_contacts_component_metadata():
     assert not any("S3" in r or "SMTP" in r for r in reqs)
 
 
+def test_deploycenter_component_metadata():
+    """deploycenter has one core component (no workers), no dependencies, a
+    backend and a frontend env_render layer, and no S3 or SMTP requirement."""
+    meta = appmeta.load_app("deploycenter")
+    assert {c.key for c in meta.components} == {"deploycenter"}
+    assert meta.worker() is None
+    assert meta.dependencies == []
+
+    core = meta.core()
+    assert core.role == "suitenumerique.st.deploycenter"
+    assert core.user == "deploycenter"
+    assert core.dir_var == "st_deploycenter_dir"
+    assert core.enabled_var == "st_deploycenter_enabled"
+
+    spec = meta.env_render_spec("deploycenter")
+    assert set(spec.keys()) == {"backend", "frontend"}
+    assert spec["backend"]["blob_var"] == "st_deploycenter_backend_env"
+    assert spec["frontend"]["blob_var"] == "st_deploycenter_frontend_env"
+    assert (
+        meta.component_vars("deploycenter")["st_deploycenter_public_host"] == "{DOMAIN}"
+    )
+
+    reqs = meta.requirements
+    assert any("PostgreSQL" in r for r in reqs)
+    assert not any("S3" in r or "SMTP" in r for r in reqs)
+
+
 def test_conversations_component_metadata():
     """conversations has two components (core + workers), no dependencies, and
     a backend env_render layer only: no caddy S3 keys, no frontend env."""

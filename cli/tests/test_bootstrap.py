@@ -1496,6 +1496,46 @@ def test_ask_core_contacts_skips_s3_and_smtp(monkeypatch):
     assert "CONTACTS_FRONTEND_BACKEND_SERVER=contacts-backend:8000" in frontend_body
 
 
+def test_ask_core_deploycenter_skips_s3_smtp_and_broker(monkeypatch):
+    """`_ask_core` for deploycenter asks no S3 or SMTP question, sets no broker
+    URL and no DJANGO_CONFIGURATION, and derives API_PUBLIC_URL from the domain."""
+    sq = script_questionary(
+        monkeypatch,
+        [
+            ("text", "Public domain for deploycenter", "deploycenter.example.org"),
+            ("select", "Database configuration:", "DATABASE_URL"),
+            ("text", "DATABASE_URL", "postgres://deploycenter"),
+            ("text", "REDIS_URL", "redis://redis:6379/0"),
+            ("select", "Identity provider:", "keycloak"),
+            ("text", "Keycloak base URL", "https://idp.example.org"),
+            ("text", "Keycloak realm", "master"),
+            ("text", "OIDC_RP_CLIENT_ID", "deploycenter-client-id"),
+            ("password", "OIDC_RP_CLIENT_SECRET", "oidc-secret"),
+        ],
+    )
+    meta = appmeta.load_app("deploycenter")
+    answers = bootstrap._ask_core(meta, AnsibleVaultBackend())
+
+    assert not sq._scripts, f"unconsumed scripts: {sq._scripts}"
+    assert answers["DJANGO_SETTINGS_MODULE"] == "deploycenter.settings"
+    assert answers["DJANGO_ALLOWED_HOSTS"] == "deploycenter.example.org"
+    assert answers["DJANGO_SECRET_KEY"] == "{{ vault_django_secret_key }}"
+    assert answers["API_PUBLIC_URL"] == "https://deploycenter.example.org/api/v1.0/"
+    for absent in ("DJANGO_CONFIGURATION", "CELERY_BROKER_URL", "AWS_S3_ENDPOINT_URL"):
+        assert absent not in answers
+
+    rendered = envrender.render_env("deploycenter", "deploycenter", answers)
+    backend_body = rendered["st_deploycenter_backend_env"]
+    assert "API_PUBLIC_URL=https://deploycenter.example.org/api/v1.0/" in backend_body
+    assert "REDIS_URL={{ vault_redis_url }}" in backend_body
+    for absent in ("CELERY_", "DRAMATIQ_", "DJANGO_CONFIGURATION", "AWS_S3_"):
+        assert absent not in backend_body
+    assert "DJANGO_EMAIL_" not in backend_body
+    frontend_body = rendered["st_deploycenter_frontend_env"]
+    assert "DEPLOYCENTER_BACKEND_SERVER=deploycenter-backend:8000" in frontend_body
+    assert "DEPLOYCENTER_TRUSTED_PROXIES=private_ranges" in frontend_body
+
+
 def test_bootstrap_docs_full_deploys_yprovider(repo, monkeypatch):
     """Full `bootstrap docs prod` deploying yprovider on a single host generates
     and mirrors the shared secrets without re-prompting for them."""

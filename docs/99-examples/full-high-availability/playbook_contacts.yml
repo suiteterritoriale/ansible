@@ -1,0 +1,61 @@
+---
+- name: "Deploy contacts."
+  hosts: contacts
+  serial: 1
+  tasks:
+    - name: "Install contacts base."
+      become: true
+      become_user: root
+      ansible.builtin.import_role:
+        name: suitenumerique.st.contacts
+
+    # NOTE: Splitting in two tasks is not mandatory, you could also play
+    # the whole thing as root by appending the variables on the first task.
+    # This setup is useful for CI/CD pipelines without root access.
+    - name: "Deploy contacts application."
+      become: true
+      become_user: contacts
+      become_method: ansible.builtin.sudo
+      become_flags: "-i"
+      ansible.builtin.import_role:
+        name: suitenumerique.st.contacts
+        tasks_from: deploy.yml
+      vars:
+        st_contacts_enabled: true
+        st_contacts_rollback_enabled: "{{ true if inventory_hostname == ansible_play_hosts_all[0] else false }}"
+        st_contacts_public_host: contacts.example.com
+        st_contacts_tag: main # no release yet, check https://github.com/suiteterritoriale/contacts
+        st_contacts_backend_run_migrations: "{{ true if inventory_hostname == ansible_play_hosts_all[0] else false }}"
+        st_contacts_backend_env: |
+          DJANGO_CONFIGURATION=Production
+          DJANGO_SECRET_KEY=changeme
+          DJANGO_ALLOWED_HOSTS=contacts.example.com
+          DJANGO_CSRF_TRUSTED_ORIGINS=https://contacts.example.com
+          SALT_KEY=changeme
+          NUM_PROXIES=1
+          DB_HOST=db.example.com
+          DB_NAME=contacts
+          DB_USER=contacts
+          DB_PASSWORD=changeme
+          DB_PORT=5432
+          REDIS_URL=redis://redis.example.com:6379/1
+          DRAMATIQ_BROKER_URL=redis://redis.example.com:6379/0
+          DRAMATIQ_RESULT_BACKEND_URL=redis://redis.example.com:6379/2
+          OIDC_RP_CLIENT_ID=contacts
+          OIDC_RP_CLIENT_SECRET=changeme
+          OIDC_RP_SCOPES=openid email
+          OIDC_OP_JWKS_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/certs
+          OIDC_OP_AUTHORIZATION_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/auth
+          OIDC_OP_TOKEN_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/token
+          OIDC_OP_USER_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/userinfo
+          OIDC_OP_LOGOUT_ENDPOINT=https://auth.example.com/realms/main/protocol/openid-connect/logout
+          LOGIN_REDIRECT_URL=https://contacts.example.com
+          LOGIN_REDIRECT_URL_FAILURE=https://contacts.example.com
+          LOGOUT_REDIRECT_URL=https://contacts.example.com
+        st_contacts_frontend_env: |
+          CONTACTS_FRONTEND_BACKEND_SERVER=contacts-backend:8000
+          # Load balancer range: trusted proxy only (default: no proxy trusted).
+          # CONTACTS_FRONTEND_TRUSTED_PROXIES=203.0.113.0/24
+          # Operator network allowed on the Django admin URL (default: allow all).
+          # DJANGO_ADMIN_IP_ALLOWLIST=198.51.100.0/24
+        st_contacts_cadvisor_enabled: true

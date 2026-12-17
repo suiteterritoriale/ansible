@@ -14,7 +14,7 @@ The collection provides two monitoring components:
 
 cAdvisor is a container monitoring tool that exposes resource usage and performance metrics for running containers.
 It is available as an optional add-on for every application role: `drive`, `keycloak`, `meet`,
-`messages`, `projects`, `docs`, `conversations` and `contacts`.
+`messages`, `projects`, `docs`, `conversations`, `contacts` and `deploycenter`.
 
 ### Variables
 
@@ -24,8 +24,8 @@ It is available as an optional add-on for every application role: `drive`, `keyc
 | `st_<role>_cadvisor_port` | Host published port | per-role, see below |
 
 Replace `<role>` with `drive`, `keycloak`, `meet`, `messages`, `projects`, `docs`,
-`conversations`, or `contacts`. Each role binds cAdvisor on a distinct localhost port by default so several
-roles can co-exist on one host:
+`conversations`, `contacts`, or `deploycenter`. Each role binds cAdvisor on a distinct localhost port by default
+so several roles can co-exist on one host:
 
 | Role | `st_<role>_cadvisor_port` default |
 |------|-----------------------------------|
@@ -37,6 +37,7 @@ roles can co-exist on one host:
 | `docs` | `127.0.0.1:50699` |
 | `conversations` | `127.0.0.1:50999` |
 | `contacts` | `127.0.0.1:51199` |
+| `deploycenter` | `127.0.0.1:51299` |
 
 ### Network & Ports
 

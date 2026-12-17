@@ -1,0 +1,24 @@
+---
+{{ ansible_managed | comment }}
+
+name: deploycenter
+services:
+  # Caddy: serves the static export and proxies the backend paths to DEPLOYCENTER_BACKEND_SERVER
+  # (frontend env).
+  frontend:
+    container_name: deploycenter-frontend
+    image: "{{ st_deploycenter_frontend_image }}:{{ st_deploycenter_tag }}"
+    env_file: ./frontend_env
+    ports:
+      - "{{ st_deploycenter_port }}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    container_name: deploycenter-backend
+    image: "{{ st_deploycenter_backend_image }}:{{ st_deploycenter_tag }}"
+    env_file: ./backend_env
+    environment:
+      # The image does not set it and Django defaults to the Development configuration.
+      DJANGO_CONFIGURATION: Production
