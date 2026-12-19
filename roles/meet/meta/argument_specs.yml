@@ -42,7 +42,7 @@ argument_specs:
         type: "str"
         description: "Tag of the meet docker image to deploy."
         # renovate: datasource=github-releases depName=suitenumerique/meet versioning=semver
-        default: "v1.39.0"
+        default: "v1.40.0"
       st_meet_frontend_tag:
         type: "str"
         description:
