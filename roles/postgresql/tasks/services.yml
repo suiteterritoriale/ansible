@@ -1,0 +1,163 @@
+---
+- name: "Read the PostgreSQL service state."
+  when: st_postgresql_mode == 'repmgr'
+  ansible.builtin.systemd_service:
+    name: "postgresql@{{ st_postgresql_version }}-main"
+  check_mode: false
+  failed_when: false
+  register: st_postgresql_service_state
+
+- name: "Check for an initialised data directory."
+  when: st_postgresql_mode == 'repmgr'
+  ansible.builtin.stat:
+    path: "/var/lib/postgresql/{{ st_postgresql_version }}/main/PG_VERSION"
+  register: st_postgresql_pg_version_file
+
+- name: "Check for a standby signal."
+  when: st_postgresql_mode == 'repmgr'
+  ansible.builtin.stat:
+    path: "/var/lib/postgresql/{{ st_postgresql_version }}/main/standby.signal"
+  register: st_postgresql_standby_signal_file
+
+- name: "Set the stopped primary candidate state."
+  ansible.builtin.set_fact:
+    st_postgresql_stopped_primary_candidate: >-
+      {{ st_postgresql_mode == 'repmgr'
+         and st_postgresql_service_state.status.ActiveState | default('') != 'active'
+         and st_postgresql_pg_version_file.stat.exists | default(false)
+         and not st_postgresql_standby_signal_file.stat.exists | default(false) }}
+
+# A peer counts as primary only with a repmgr.nodes table: a fresh node runs a throwaway primary. An unreachable peer counts as not primary.
+- name: "Probe the other nodes for a primary."
+  when: st_postgresql_stopped_primary_candidate
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -XtAc
+      - "select (to_regclass('repmgr.nodes') is not null) and not pg_is_in_recovery()"
+      - >-
+        host={{ item.address | default(item.name, true) }} port={{ st_postgresql_port }}
+        user={{ st_postgresql_repmgr_user }} dbname={{ st_postgresql_repmgr_database }} connect_timeout=5
+  loop: "{{ st_postgresql_repmgr_nodes | rejectattr('name', 'equalto', inventory_hostname) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+  become_user: postgres
+  environment:
+    PGPASSFILE: /var/lib/postgresql/.pgpass
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: st_postgresql_peer_probe
+
+- name: "Fail when a former primary would restart."
+  when:
+    - st_postgresql_stopped_primary_candidate
+    - st_postgresql_peer_probe.results | map(attribute='stdout', default='') | map('trim') | select('equalto', 't') | list | length > 0
+  ansible.builtin.fail:
+    msg: >-
+      {{ inventory_hostname }} was a primary and another node is primary now: rebuild it with
+      pgmanage init-standby --force. The role does not start it.
+
+# A probe can fail on a peer that is up, for example after a password change. The role of this peer is then unknown.
+- name: "Check that the peers with a failed probe are down."
+  when:
+    - st_postgresql_stopped_primary_candidate
+    - item.rc is defined and item.rc != 0
+  ansible.builtin.command:
+    argv:
+      - pg_isready
+      - -q
+      - -h
+      - "{{ item.item.address | default(item.item.name, true) }}"
+      - -p
+      - "{{ st_postgresql_port }}"
+      - -t
+      - "5"
+  loop: "{{ st_postgresql_peer_probe.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: st_postgresql_peer_ready
+
+- name: "Fail when the role of a running peer is unknown."
+  when:
+    - st_postgresql_stopped_primary_candidate
+    - st_postgresql_peer_ready.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'in', [0, 1]) | list | length > 0
+  ansible.builtin.fail:
+    msg: >-
+      These peers are up, but the probe of their role failed:
+      {{ st_postgresql_peer_ready.results | selectattr('rc', 'defined') | selectattr('rc', 'in', [0, 1]) | map(attribute='item.item.name') | join(', ') }}.
+      The role cannot tell if another node is primary, so it does not start {{ inventory_hostname }}.
+      Check the repmgr password and the pg_hba rules of these peers.
+      Start postgresql@{{ st_postgresql_version }}-main by hand only when this node is the primary.
+
+- name: "Start and enable the PostgreSQL service."
+  ansible.builtin.systemd_service:
+    name: "postgresql@{{ st_postgresql_version }}-main"
+    state: started
+    enabled: true
+  # The unit does not exist in check mode on a host without PostgreSQL.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: "Flush the handlers to apply the configuration."
+  ansible.builtin.meta: flush_handlers
+
+- name: "Read the running PostgreSQL port."
+  ansible.builtin.slurp:
+    src: "/var/lib/postgresql/{{ st_postgresql_version }}/main/postmaster.pid"
+  check_mode: false
+  failed_when: false
+  register: st_postgresql_pid_file
+
+- name: "Set the running PostgreSQL port."
+  ansible.builtin.set_fact:
+    st_postgresql_running_port: >-
+      {{ ((st_postgresql_pid_file.content | default('') | b64decode).splitlines()[3:4]
+      | first | default(st_postgresql_port)) | int }}
+
+# A failure means the server is down, for example in check mode on a fresh host: the role skips the restart.
+- name: "Query the settings that need a restart."
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -XAtq
+      - --host=/var/run/postgresql
+      - --port={{ st_postgresql_running_port }}
+      - --dbname=postgres
+      - --command=select count(*) from pg_settings where pending_restart
+  become: true
+  become_user: postgres
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: st_postgresql_pending_restart
+
+- name: "Set the restart state."
+  ansible.builtin.set_fact:
+    st_postgresql_restart_required: >-
+      {{ st_postgresql_pending_restart.stdout | default('') | int > 0
+      or st_postgresql_running_port | int != st_postgresql_port | int }}
+
+- name: "Restart PostgreSQL to apply the settings."
+  when:
+    - st_postgresql_restart_required
+    - st_postgresql_restart_on_change
+  ansible.builtin.import_tasks: "restart.yml"
+
+# Check mode does not restart, so the server keeps the old settings and port.
+- name: "Set the pending restart state."
+  ansible.builtin.set_fact:
+    st_postgresql_needs_restart: >-
+      {{ st_postgresql_restart_required and (not st_postgresql_restart_on_change or ansible_check_mode) }}
+
+- name: "Warn about the settings that need a restart."
+  when:
+    - st_postgresql_needs_restart
+    - not (ansible_check_mode and st_postgresql_restart_on_change)
+  ansible.builtin.debug:
+    msg: >-
+      PostgreSQL has settings that need a restart. Restart postgresql@{{ st_postgresql_version }}-main to apply them.
+      {{ 'The role skips the pgbackrest stanza creation and check until the restart.' if st_postgresql_pgbackrest_enabled else '' }}

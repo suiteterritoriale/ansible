@@ -1,0 +1,219 @@
+// {{ ansible_managed }}
+
+logging {
+  level = "info"
+}
+
+/**********
+* METRICS *
+**********/
+
+prometheus.exporter.unix "default" {
+  include_exporter_metrics = true
+  disable_collectors       = ["mdadm"]
+}
+
+{% set pg_monitoring_user = st_postgresql_monitoring_user | default('alloy_monitor') %}
+// The exporter connects through the local Unix socket, so it works with any listen_addresses
+// value, on a primary and on a standby. The monitoring user needs a pg_hba rule and the
+// pg_monitor membership. See docs/50-postgresql/01-postgresql.md.
+// The DSN must be a URL, and the password must not contain a space.
+prometheus.exporter.postgres "default" {
+  data_source_names = [
+    {{ ('postgresql://' ~ (pg_monitoring_user | urlencode | replace('/', '%2F')) ~ ':' ~
+      (vault_postgresql_monitoring_password | urlencode | replace('/', '%2F')) ~
+      '@/postgres?host=/var/run/postgresql&port=' ~ st_postgresql_port | default(5432) ~
+      '&sslmode=disable') | to_json }},
+  ]
+}
+
+prometheus.scrape "default" {
+  targets = array.concat(
+    prometheus.exporter.unix.default.targets,
+    prometheus.exporter.postgres.default.targets,
+  )
+  scrape_interval = "10s"
+
+  forward_to = [prometheus.relabel.default.receiver]
+}
+
+// Relabel the 'instance' label to hostname, needed for some exporters
+prometheus.relabel "default" {
+  forward_to = [prometheus.remote_write.default.receiver]
+  rule {
+    target_label = "instance"
+    replacement  = "{{ ansible_fqdn }}"
+  }
+}
+
+prometheus.remote_write "default" {
+  endpoint {
+    url = "{{ st_postgresql_monitoring_prometheus_url }}"
+  }
+
+  wal {
+    max_keepalive_time = "2h"
+  }
+}
+
+/*******
+* LOGS *
+*******/
+
+// Relabeling rules for the pgbackrest and repmgrd journald logs
+// journald matches have no glob, so the keep rule selects the units.
+// systemd writes its messages about a unit from init.scope, with the unit name in the UNIT field.
+// pgbackrest-backup@full, pgbackrest-backup@diff and pgbackrest-alert@* are system units.
+// repmgrd@<version>-main logs to journald in repmgr mode with automatic failover only.
+loki.relabel "journal_postgresql" {
+  forward_to = []
+
+  rule {
+    action        = "keep"
+    source_labels = ["__journal__systemd_unit", "__journal_unit"]
+    regex         = "(init\\.scope;)?(pgbackrest-.*|repmgrd@.*)\\.service;?"
+  }
+
+  rule {
+    // Extract systemd unit information into a label
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    // Use the UNIT field for the messages that systemd writes about a unit
+    source_labels = ["__journal_unit"]
+    regex         = "(.+)"
+    target_label  = "unit"
+  }
+
+  rule {
+    // Extract log priority into a level label
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+
+  rule {
+    // replace ugly default service_name
+    target_label = "service_name"
+    replacement = "pgbackrest"
+  }
+
+  rule {
+    source_labels = ["unit"]
+    regex         = "repmgrd@.*"
+    target_label  = "service_name"
+    replacement   = "repmgrd"
+  }
+}
+
+// Get pgbackrest and repmgrd logs from journald
+loki.source.journal "postgresql_units" {
+  max_age       = "24h0m0s"
+  relabel_rules = loki.relabel.journal_postgresql.rules
+  forward_to    = [loki.process.default.receiver]
+}
+
+loki.relabel "journal_auth" {
+  forward_to = []
+
+  rule {
+    // Extract systemd unit information into a label
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    // Extract log priority into a level label
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+
+  rule {
+    // Extract the _COMM field into a label
+    source_labels = ["__journal__comm"]
+    target_label  = "comm"
+  }
+
+  rule {
+    // replace ugly default service_name
+    target_label = "service_name"
+    replacement = "auth"
+  }
+}
+
+// Get ssh logs from journald
+loki.source.journal "ssh" {
+  max_age       = "24h0m0s"
+  matches       = "_SYSTEMD_UNIT=ssh.service"
+  relabel_rules = loki.relabel.journal_auth.rules
+  forward_to    = [loki.process.default.receiver]
+}
+
+// Get sudo logs from journald
+loki.source.journal "sudo" {
+  max_age       = "24h0m0s"
+  matches       = "_COMM=sudo"
+  relabel_rules = loki.relabel.journal_auth.rules
+  forward_to    = [loki.process.default.receiver]
+}
+
+// Get the PostgreSQL server logs
+// Debian writes them to a file that belongs to postgres:adm with the mode 0640.
+// The alloy user must be in the adm group.
+local.file_match "postgresql" {
+  path_targets = [
+    {__path__ = "/var/log/postgresql/postgresql-*-main.log", service_name = "postgresql"},
+  ]
+  ignore_older_than = "24h"
+}
+
+loki.source.file "postgresql" {
+  targets    = local.file_match.postgresql.targets
+  forward_to = [loki.process.postgresql.receiver]
+}
+
+loki.process "postgresql" {
+  forward_to = [loki.process.default.receiver]
+
+  // Extract the time and the level from the default log_line_prefix, for example "LOG:" or "ERROR:"
+  stage.regex {
+    expression = "^(?P<pg_time>\\S+ \\S+ \\S+) \\[\\d+\\] (?:\\S+@\\S+ )?(?P<level>[A-Z]+[0-9]*):"
+  }
+
+  // The prefix holds a zone abbreviation, so Alloy must run in the time zone of log_timezone.
+  stage.timestamp {
+    source = "pg_time"
+    format = "2006-01-02 15:04:05.000 MST"
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+}
+
+loki.process "default" {
+  forward_to = [loki.write.default.receiver]
+
+  // Drop logs >24h ago
+  stage.drop {
+      older_than          = "24h"
+      drop_counter_reason = "too old"
+  }
+
+  // Add the 'instance' label to every log
+  stage.static_labels {
+    values = {
+      "instance" = "{{ ansible_fqdn }}",
+    }
+  }
+}
+
+// Write logs to loki
+loki.write "default" {
+  endpoint {
+    url = "{{ st_postgresql_monitoring_loki_url }}"
+  }
+}

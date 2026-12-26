@@ -39,6 +39,7 @@ You can find the documentation of the collection under the [docs/](docs/) direct
 - **[08-file-scanner/](docs/08-file-scanner/)** file-scanner antivirus service
 - **[09-conversations/](docs/09-conversations/)** conversations app, workers
 - **[11-contacts/](docs/11-contacts/)** contacts app, workers
+- **[50-postgresql/](docs/50-postgresql/)** postgresql server, pgbackrest backups, repmgr replication
 - **[monitoring.md](docs/monitoring.md)** cAdvisor + Grafana Alloy
 - **[backup.md](docs/backup.md)** Restic backup
 - **[troubleshooting.md](docs/troubleshooting.md)** common issues and debug commands
@@ -62,6 +63,7 @@ You can find the documentation of the collection under the [docs/](docs/) direct
 | contacts | Contacts application | [REFERENCE.md](roles/contacts/REFERENCE.md) |
 | alloy | Grafana Alloy telemetry | [REFERENCE.md](roles/alloy/REFERENCE.md) |
 | restic | Restic backup | [REFERENCE.md](roles/restic/REFERENCE.md) |
+| postgresql | PostgreSQL server, pgbackrest backups, repmgr cluster | [REFERENCE.md](roles/postgresql/REFERENCE.md) |
 
 ## Plugins
 

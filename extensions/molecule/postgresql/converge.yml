@@ -1,0 +1,110 @@
+---
+- name: "Converge."
+  hosts: instance
+  become: true
+  vars_files:
+    - vars/passwords.yml
+  vars:
+    st_postgresql_mode: "standalone"
+    st_postgresql_settings:
+      max_connections: 50
+      log_min_duration_statement: 1000
+      # verify.yml makes sure that the log has no password, although the server logs the statements.
+      log_statement: "all"
+    st_postgresql_hba_rules:
+      # A rule for all databases and all users goes to the end, although it is first in this list.
+      - type: "host"
+        address: "192.0.2.0/24"
+        method: "scram-sha-256"
+      - type: "host"
+        databases: "app"
+        users: "app"
+        address: "127.0.0.1/32"
+        method: "scram-sha-256"
+      - type: "local"
+        databases: "postgres"
+        users: "alloy_monitor"
+        method: "scram-sha-256"
+    st_postgresql_users:
+      - name: "app"
+        password: "{{ test_passwords.app }}"
+        privs:
+          - db: "app"
+            privs: "SELECT,INSERT"
+      - name: "reader"
+        password: "{{ test_passwords.reader }}"
+        privs:
+          - db: "app"
+            privs: "SELECT"
+      - name: "creator"
+        password: "{{ test_passwords.creator }}"
+        role_attr_flags: "CREATEDB"
+        conn_limit: 5
+        expires: "2099-12-31 00:00:00+00"
+      - name: "nologin"
+        password: "{{ test_passwords.nologin }}"
+        role_attr_flags: "NOLOGIN"
+      - name: "alloy_monitor"
+        password: "{{ test_passwords.alloy_monitor }}"
+        conn_limit: 3
+    st_postgresql_databases:
+      - name: "app"
+        owner: "app"
+        encoding: "UTF8"
+        lc_collate: "en_US.UTF-8"
+        lc_ctype: "en_US.UTF-8"
+        extensions:
+          - pg_trgm
+      - name: "plain"
+      - name: "french"
+        owner: "app"
+        encoding: "UTF8"
+        lc_collate: "fr_FR.UTF-8"
+        lc_ctype: "fr_FR.UTF-8"
+        extensions:
+          - unaccent
+      - name: "posix"
+        encoding: "UTF8"
+        lc_collate: "POSIX"
+        lc_ctype: "C"
+    st_postgresql_pgbackrest_enabled: true
+    st_postgresql_pgbackrest_stanza: "molecule"
+    st_postgresql_pgbackrest_repo_type: "posix"
+    st_postgresql_pgbackrest_repo_path: "/var/lib/pgbackrest-repo"
+    st_postgresql_pgbackrest_alert_enabled: false
+  tasks:
+    - name: "Include postgresql role."
+      ansible.builtin.import_role:
+        name: suitenumerique.st.postgresql
+
+    # The owner is postgres, so the default privileges of app do not apply to this table.
+    - name: "Check for the table without default privileges."
+      ansible.builtin.command: psql -XAt -d app -c "SELECT to_regclass('public.existing_items') IS NULL"
+      become: true
+      become_user: postgres
+      register: existing_table_missing
+      changed_when: false
+
+    - name: "Create a table without default privileges."
+      when: existing_table_missing.stdout == 't'
+      ansible.builtin.command: psql -XAt -d app -c "CREATE TABLE public.existing_items (id integer)"
+      become: true
+      become_user: postgres
+      changed_when: true
+
+    # The first run has no table, so only this second run grants privileges on an existing table.
+    - name: "Provision again to grant the privileges on the existing table."
+      ansible.builtin.import_role:
+        name: suitenumerique.st.postgresql
+        tasks_from: provisioning.yml
+
+  post_tasks:
+    - name: "Grant pg_monitor to the monitoring user."
+      when: st_postgresql_is_primary | default(false)
+      suitenumerique.st.postgresql_membership:
+        groups: ["pg_monitor"]
+        target_roles: ["alloy_monitor"]
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ st_postgresql_port }}"
+      become: true
+      become_user: postgres

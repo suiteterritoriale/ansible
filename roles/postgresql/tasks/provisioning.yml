@@ -1,0 +1,175 @@
+---
+- name: "Create the PostgreSQL roles."
+  when:
+    - st_postgresql_users | length > 0
+    - st_postgresql_is_primary
+  suitenumerique.st.postgresql_user:
+    name: "{{ item.name }}"
+    password: "{{ item.password | default(omit) }}"
+    role_attr_flags: "{{ item.role_attr_flags | default('LOGIN') }}"
+    conn_limit: "{{ item.conn_limit | default(omit) }}"
+    expires: "{{ item.expires | default(omit) }}"
+    login_unix_socket: /var/run/postgresql
+    login_port: "{{ st_postgresql_port }}"
+  become: true
+  become_user: postgres
+  loop: "{{ st_postgresql_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: "Read the locales of the host."
+  when: st_postgresql_databases | length > 0
+  ansible.builtin.command: locale -a
+  check_mode: false
+  changed_when: false
+  register: st_postgresql_locale_list
+
+# C and POSIX locales are part of libc. locale -a prints utf8, and locale.gen uses UTF-8.
+- name: "Determine the missing locales."
+  vars:
+    wanted: >-
+      {{ ((st_postgresql_databases | selectattr('lc_collate', 'defined') | map(attribute='lc_collate') | list)
+      + (st_postgresql_databases | selectattr('lc_ctype', 'defined') | map(attribute='lc_ctype') | list))
+      | reject('match', '^(C|POSIX)') | map('regex_replace', 'utf8$', 'UTF-8') | unique }}
+  ansible.builtin.set_fact:
+    st_postgresql_wanted_locales: "{{ wanted }}"
+    st_postgresql_missing_locales: >-
+      {{ wanted | difference(st_postgresql_locale_list.stdout_lines | default([]) | map('regex_replace', 'utf8$', 'UTF-8')) }}
+
+# locale-gen rebuilds the archive from locale.gen only, so the file must list every wanted locale.
+- name: "Enable the locales of the databases."
+  when: st_postgresql_missing_locales | length > 0
+  ansible.builtin.lineinfile:
+    path: "/etc/locale.gen"
+    regexp: '^#?\s*{{ item | regex_escape }}\s+UTF-8\s*$'
+    line: "{{ item }} UTF-8"
+  loop: "{{ st_postgresql_wanted_locales }}"
+
+- name: "Generate the locales of the databases."
+  when: st_postgresql_missing_locales | length > 0
+  ansible.builtin.command: locale-gen
+  changed_when: true
+  register: st_postgresql_locales
+
+# The running server keeps the old locale archive mapped, so it needs a restart before CREATE DATABASE uses a new locale.
+- name: "Restart PostgreSQL to load the new locales."
+  when:
+    - st_postgresql_locales.changed
+    - st_postgresql_restart_on_change
+    # A stopped server loads the locales at its next start, and the role must not start a stopped former primary.
+    - st_postgresql_mode != 'repmgr' or st_postgresql_recovery_probe.rc | default(1) == 0
+  ansible.builtin.import_tasks: "restart.yml"
+
+# locale-gen succeeds also when it cannot generate a locale, for example with a typing error in the name.
+# The check runs after the restart, so that a failure does not leave the valid new locales without one.
+- name: "Read the locales of the host again."
+  when: st_postgresql_locales is changed  # noqa: no-handler
+  ansible.builtin.command: locale -a
+  changed_when: false
+  register: st_postgresql_locale_list_after
+
+- name: "Check that the locales exist."
+  when: st_postgresql_locales is changed  # noqa: no-handler
+  vars:
+    absent: >-
+      {{ st_postgresql_wanted_locales
+      | difference(st_postgresql_locale_list_after.stdout_lines | map('regex_replace', 'utf8$', 'UTF-8')) }}
+  ansible.builtin.assert:
+    that: absent | length == 0
+    fail_msg: >-
+      locale-gen did not generate these locales: {{ absent | join(', ') }}.
+      Check the names in st_postgresql_databases and /usr/share/i18n/SUPPORTED.
+    quiet: true
+
+- name: "Set the database creation state."
+  ansible.builtin.set_fact:
+    st_postgresql_databases_ready: "{{ not st_postgresql_locales.changed or st_postgresql_restart_on_change }}"
+
+- name: "Warn about the skipped databases."
+  when: not st_postgresql_databases_ready
+  ansible.builtin.debug:
+    msg: >-
+      The role generated new locales and st_postgresql_restart_on_change is false.
+      The role skips the databases, the extensions and the table privileges.
+      Restart postgresql@{{ st_postgresql_version }}-main and run the role again.
+
+- name: "Create the PostgreSQL databases."
+  when:
+    - st_postgresql_databases | length > 0
+    - st_postgresql_is_primary
+    - st_postgresql_databases_ready
+  suitenumerique.st.postgresql_db:
+    name: "{{ item.name }}"
+    owner: "{{ item.owner | default(omit) }}"
+    encoding: "{{ item.encoding | default(omit) }}"
+    lc_collate: "{{ item.lc_collate | default(omit) }}"
+    lc_ctype: "{{ item.lc_ctype | default(omit) }}"
+    # A custom locale or encoding needs a template without locale data.
+    template: "{{ 'template0' if (item.encoding is defined or item.lc_collate is defined or item.lc_ctype is defined) else omit }}"
+    login_unix_socket: /var/run/postgresql
+    login_port: "{{ st_postgresql_port }}"
+  become: true
+  become_user: postgres
+  loop: "{{ st_postgresql_databases }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: "Create the PostgreSQL extensions."
+  when:
+    - st_postgresql_databases | length > 0
+    - st_postgresql_is_primary
+    - st_postgresql_databases_ready
+  suitenumerique.st.postgresql_ext:
+    name: "{{ item.1 }}"
+    login_db: "{{ item.0.name }}"
+    login_unix_socket: /var/run/postgresql
+    login_port: "{{ st_postgresql_port }}"
+  become: true
+  become_user: postgres
+  loop: "{{ st_postgresql_databases | subelements('extensions', skip_missing=true) }}"
+  loop_control:
+    label: "{{ item.0.name }}/{{ item.1 }}"
+
+- name: "Grant the table privileges."
+  when:
+    - st_postgresql_users | selectattr('privs', 'defined') | list | length > 0
+    - st_postgresql_is_primary
+    - st_postgresql_databases_ready
+  suitenumerique.st.postgresql_privs:
+    role: "{{ item.0.name }}"
+    login_db: "{{ item.1.db }}"
+    type: table
+    schema: public
+    privs: "{{ item.1.privs }}"
+    login_unix_socket: /var/run/postgresql
+    login_port: "{{ st_postgresql_port }}"
+  become: true
+  become_user: postgres
+  loop: "{{ st_postgresql_users | subelements('privs', skip_missing=true) }}"
+  loop_control:
+    label: "{{ item.0.name }} on {{ item.1.db }}"
+  no_log: true
+
+- name: "Grant the default table privileges."
+  when:
+    - st_postgresql_users | selectattr('privs', 'defined') | list | length > 0
+    - st_postgresql_is_primary
+    - st_postgresql_databases_ready
+  suitenumerique.st.postgresql_privs:
+    role: "{{ item.0.name }}"
+    login_db: "{{ item.1.db }}"
+    type: default_privs
+    schema: public
+    privs: "{{ item.1.privs }}"
+    target_role: >-
+      {{ st_postgresql_databases | selectattr('name', 'equalto', item.1.db) | selectattr('owner', 'defined')
+      | map(attribute='owner') | first | mandatory('Database ' ~ item.1.db ~ ' has no owner in st_postgresql_databases.') }}
+    login_unix_socket: /var/run/postgresql
+    login_port: "{{ st_postgresql_port }}"
+  become: true
+  become_user: postgres
+  loop: "{{ st_postgresql_users | subelements('privs', skip_missing=true) }}"
+  loop_control:
+    label: "{{ item.0.name }} on {{ item.1.db }}"
+  no_log: true

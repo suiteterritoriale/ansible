@@ -1,0 +1,33 @@
+---
+- name: "Deploy the PostgreSQL configuration."
+  ansible.builtin.template:
+    src: "{{ st_postgresql_config_template }}"
+    dest: "/etc/postgresql/{{ st_postgresql_version }}/main/conf.d/st.conf"
+    mode: "0640"
+  become: true
+  become_user: postgres
+  notify: "systemctl reload postgresql"
+
+- name: "Check that the pg_hba file exists."
+  ansible.builtin.stat:
+    path: "/etc/postgresql/{{ st_postgresql_version }}/main/pg_hba.conf"
+  register: st_postgresql_pg_hba_file
+
+- name: "Configure the pg_hba rules."
+  when: not ansible_check_mode or st_postgresql_pg_hba_file.stat.exists
+  suitenumerique.st.postgresql_pg_hba:
+    dest: "/etc/postgresql/{{ st_postgresql_version }}/main/pg_hba.conf"
+    contype: "{{ item.type }}"
+    databases: "{{ item.databases | default('all') }}"
+    users: "{{ item.users | default('all') }}"
+    address: "{{ item.address | default(omit if item.type == 'local' else 'samehost') }}"
+    method: "{{ item.method }}"
+    options: "{{ item.options | default(omit) }}"
+  become: true
+  become_user: postgres
+  loop: "{{ st_postgresql_hba_rules }}"
+  loop_control:
+    label: "{{ item.type }}/{{ item.databases | default('all') }}/{{ item.users | default('all') }}"
+  diff: false
+  no_log: "{{ st_postgresql_hba_rules | selectattr('options', 'defined') | list | length > 0 }}"
+  notify: "systemctl reload postgresql"

@@ -1,0 +1,23 @@
+---
+# This file replaces the prepare playbook of the driver.
+- name: "Prepare."
+  hosts: instance
+  become: true
+  tasks:
+    - name: "Update the apt cache."
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: "Read the locales of the image."
+      ansible.builtin.command: locale -a
+      register: image_locales
+      changed_when: false
+
+    # With this locale in the image, converge does not test the locale generation.
+    - name: "Assert the image does not have the fr_FR locale."
+      ansible.builtin.assert:
+        that:
+          - image_locales.stdout_lines | select('match', '^fr_FR') | list | length == 0
+        fail_msg: "The image already has an fr_FR locale. Destroy the instance and run again."
+        success_msg: "The image has no fr_FR locale."

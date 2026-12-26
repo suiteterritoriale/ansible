@@ -25,9 +25,10 @@ the reverse-proxy config is baked into the image and only its runtime targets ar
 through env (`TRANSFERS_FRONTEND_BACKEND_SERVER`).
 
 > [!NOTE]
-> This collection provisions neither PostgreSQL, Redis, nor object storage. You must
-> provide them externally before deploying Transfers. We recommend a managed database
-> and Redis (e.g. [Scalingo](https://scalingo.com) or [Scaleway](https://www.scaleway.com)).
+> This collection provisions neither Redis nor object storage. You must provide them externally before deploying
+> Transfers. The `postgresql` role can provision PostgreSQL. See [PostgreSQL](../50-postgresql/01-postgresql.md).
+> We recommend a managed database and Redis (e.g. [Scalingo](https://scalingo.com) or
+> [Scaleway](https://www.scaleway.com)).
 
 ## Authentication
 

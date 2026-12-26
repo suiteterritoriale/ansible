@@ -1,0 +1,430 @@
+---
+- name: "Verify."
+  hosts: instance
+  become: true
+  vars_files:
+    - vars/passwords.yml
+  tasks:
+    - name: "Read the PostgreSQL server version."
+      ansible.builtin.command: psql -XAtc "SHOW server_version"
+      become: true
+      become_user: postgres
+      register: pg_server_version
+      changed_when: false
+
+    - name: "Show the tested platform."
+      ansible.builtin.debug:
+        msg: >-
+          {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }},
+          Python {{ ansible_facts['python_version'] }}, PostgreSQL {{ pg_server_version.stdout }}.
+
+    - name: "Verify postgresql package is installed."
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: "Assert postgresql package is installed."
+      ansible.builtin.assert:
+        that:
+          - "'postgresql-18' in ansible_facts.packages"
+          - "'pgbackrest' in ansible_facts.packages"
+        fail_msg: "postgresql or pgbackrest package is not installed."
+        success_msg: "postgresql and pgbackrest packages are installed."
+
+    # service_facts reports a template instance as indirect, so ask systemctl directly.
+    - name: "Verify postgresql service state."
+      ansible.builtin.shell: systemctl is-enabled postgresql@18-main; systemctl is-active postgresql@18-main  # noqa: command-instead-of-module
+      register: pg_service_state
+      changed_when: false
+      failed_when: false
+
+    - name: "Assert postgresql service is enabled and running."
+      ansible.builtin.assert:
+        that:
+          - pg_service_state.stdout_lines == ['enabled', 'active']
+        fail_msg: "postgresql@18-main service is not enabled or running."
+        success_msg: "postgresql@18-main service is enabled and running."
+
+    - name: "Verify max_connections setting."
+      ansible.builtin.command: psql -XAtc "SHOW max_connections"
+      become: true
+      become_user: postgres
+      register: pg_max_connections
+      changed_when: false
+
+    - name: "Assert max_connections setting."
+      ansible.builtin.assert:
+        that:
+          - pg_max_connections.stdout == '50'
+        fail_msg: "max_connections is {{ pg_max_connections.stdout }}, expected 50."
+        success_msg: "max_connections is 50."
+
+    - name: "Verify archive_mode setting."
+      ansible.builtin.command: psql -XAtc "SHOW archive_mode"
+      become: true
+      become_user: postgres
+      register: pg_archive_mode
+      changed_when: false
+
+    - name: "Assert archive_mode setting."
+      ansible.builtin.assert:
+        that:
+          - pg_archive_mode.stdout == 'on'
+        fail_msg: "archive_mode is {{ pg_archive_mode.stdout }}, expected on."
+        success_msg: "archive_mode is on."
+
+    - name: "Verify the app database and its extension."
+      ansible.builtin.command: psql -XAt -d app -c "SELECT extname FROM pg_extension"
+      become: true
+      become_user: postgres
+      register: pg_extensions
+      changed_when: false
+
+    - name: "Assert the app database has the pg_trgm extension."
+      ansible.builtin.assert:
+        that:
+          - "'pg_trgm' in pg_extensions.stdout_lines"
+        fail_msg: "The app database does not exist or has no pg_trgm extension."
+        success_msg: "The app database has the pg_trgm extension."
+
+    - name: "Read the role attributes."
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -XAtc
+          - >-
+            SELECT json_object_agg(rolname, json_build_array(rolcanlogin, rolcreatedb, rolconnlimit,
+            rolvaliduntil IS NULL, coalesce(rolvaliduntil = '2099-12-31 00:00:00+00'::timestamptz, false)))
+            FROM pg_roles WHERE rolname IN ('app', 'reader', 'creator', 'nologin', 'alloy_monitor')
+      become: true
+      become_user: postgres
+      register: pg_roles
+      changed_when: false
+
+    # Each list holds: can log in, can create databases, connection limit, no expiry date, expected expiry date.
+    - name: "Assert the role attributes."
+      ansible.builtin.assert:
+        that:
+          - pg_roles.stdout | from_json == expected
+        fail_msg: "The role attributes are {{ pg_roles.stdout }}."
+      vars:
+        expected:
+          app: [true, false, -1, true, false]
+          reader: [true, false, -1, true, false]
+          creator: [true, true, 5, false, true]
+          nologin: [false, false, -1, true, false]
+          alloy_monitor: [true, false, 3, true, false]
+
+    # The prefix check runs in Jinja: a literal in the query would put the prefix in the server log.
+    - name: "Read the password verifiers."
+      ansible.builtin.command: psql -XAtc "SELECT json_object_agg(rolname, rolpassword) FROM pg_authid WHERE rolname !~ '^pg_'"
+      become: true
+      become_user: postgres
+      register: pg_verifiers
+      changed_when: false
+      no_log: true
+
+    - name: "Assert the passwords are SCRAM-SHA-256 verifiers."
+      ansible.builtin.assert:
+        that:
+          - ((pg_verifiers.stdout | from_json)[item] | default('', true)).startswith('SCRAM-SHA-256$')
+        fail_msg: "The role {{ item }} has no SCRAM-SHA-256 verifier."
+        quiet: true
+      loop: "{{ test_passwords | list }}"
+
+    - name: "Log in over TCP with a password."
+      ansible.builtin.command: psql -XAtw -h 127.0.0.1 -U {{ item.user }} -d {{ item.db }} -c "SELECT current_user"
+      become: true
+      become_user: postgres
+      environment:
+        PGPASSWORD: "{{ test_passwords[item.user] }}"
+      loop:
+        - { user: app, db: app }
+        - { user: app, db: french }
+        - { user: reader, db: app }
+        - { user: creator, db: plain }
+        - { user: alloy_monitor, db: postgres }
+      register: pg_tcp_logins
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: "Assert the logins over TCP."
+      ansible.builtin.assert:
+        that:
+          - item.stdout == item.item.user
+        fail_msg: "The user {{ item.item.user }} cannot log in to {{ item.item.db }} over TCP."
+        quiet: true
+      loop: "{{ pg_tcp_logins.results }}"
+      loop_control:
+        label: "{{ item.item.user }}/{{ item.item.db }}"
+
+    # The peer method rejects this login, so a success proves that the local rule is active.
+    - name: "Log in on the Unix socket with a password."
+      ansible.builtin.command: psql -XAtw -h /var/run/postgresql -U alloy_monitor -d postgres -c "SELECT current_user"
+      become: true
+      become_user: postgres
+      environment:
+        PGPASSWORD: "{{ test_passwords.alloy_monitor }}"
+      register: pg_socket_login
+      changed_when: false
+      failed_when: pg_socket_login.stdout != 'alloy_monitor'
+      no_log: true
+
+    - name: "Log in with a wrong password."
+      ansible.builtin.command: psql -XAtw -h 127.0.0.1 -U app -d app -c "SELECT 1"
+      become: true
+      become_user: postgres
+      environment:
+        PGPASSWORD: "wrong-password"
+      register: pg_wrong_password
+      changed_when: false
+      failed_when: >-
+        pg_wrong_password.rc == 0
+        or 'password authentication failed' not in pg_wrong_password.stderr
+
+    - name: "Log in with the NOLOGIN role."
+      ansible.builtin.command: psql -XAtw -h 127.0.0.1 -U nologin -d app -c "SELECT 1"
+      become: true
+      become_user: postgres
+      environment:
+        PGPASSWORD: "{{ test_passwords.nologin }}"
+      register: pg_nologin
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: "Assert the NOLOGIN role cannot log in."
+      ansible.builtin.assert:
+        that:
+          - pg_nologin.rc != 0
+          - "'is not permitted to log in' in pg_nologin.stderr"
+        fail_msg: "The nologin role can log in, or the login fails for another reason."
+
+    - name: "Create a table as the database owner."
+      ansible.builtin.command: psql -XAtw -h 127.0.0.1 -U app -d app -c "CREATE TABLE IF NOT EXISTS public.new_items (id integer)"
+      become: true
+      become_user: postgres
+      environment:
+        PGPASSWORD: "{{ test_passwords.app }}"
+      changed_when: false
+      no_log: true
+
+    # existing_items checks the table grant, and new_items checks the default privileges.
+    - name: "Read the tables as the reader."
+      ansible.builtin.command: psql -XAtw -h 127.0.0.1 -U reader -d app -c "SELECT count(*) FROM public.{{ item }}"
+      become: true
+      become_user: postgres
+      environment:
+        PGPASSWORD: "{{ test_passwords.reader }}"
+      loop:
+        - existing_items
+        - new_items
+      register: pg_reader_select
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: "Assert the reader can read the tables."
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+        fail_msg: "The reader cannot read {{ item.item }}: {{ item.stderr }}"
+        quiet: true
+      loop: "{{ pg_reader_select.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "Insert into the tables as the reader."
+      ansible.builtin.command: psql -XAtw -h 127.0.0.1 -U reader -d app -c "INSERT INTO public.{{ item }} VALUES (1)"
+      become: true
+      become_user: postgres
+      environment:
+        PGPASSWORD: "{{ test_passwords.reader }}"
+      loop:
+        - existing_items
+        - new_items
+      register: pg_reader_insert
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: "Assert the reader cannot insert into the tables."
+      ansible.builtin.assert:
+        that:
+          - item.rc != 0
+          - "'permission denied' in item.stderr"
+        fail_msg: "The reader can insert into {{ item.item }}, or the insert fails for another reason."
+        quiet: true
+      loop: "{{ pg_reader_insert.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: "Read the databases."
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -XAtc
+          - >-
+            SELECT json_object_agg(datname, json_build_array(pg_get_userbyid(datdba), pg_encoding_to_char(encoding),
+            datcollate, datctype)) FROM pg_database
+      become: true
+      become_user: postgres
+      register: pg_databases
+      changed_when: false
+
+    - name: "Assert the database owners, encodings and locales."
+      ansible.builtin.assert:
+        that:
+          - databases.app == ['app', 'UTF8', 'en_US.UTF-8', 'en_US.UTF-8']
+          - databases.french == ['app', 'UTF8', 'fr_FR.UTF-8', 'fr_FR.UTF-8']
+          - databases.posix == ['postgres', 'UTF8', 'C', 'C']
+          - databases.plain == databases.template1
+        fail_msg: "The databases are {{ pg_databases.stdout }}."
+      vars:
+        databases: "{{ pg_databases.stdout | from_json }}"
+
+    - name: "Read the locales of the host."
+      ansible.builtin.command: locale -a
+      register: host_locales
+      changed_when: false
+
+    - name: "Assert the role generated the database locales."
+      ansible.builtin.assert:
+        that:
+          - "'en_US.utf8' in host_locales.stdout_lines"
+          - "'fr_FR.utf8' in host_locales.stdout_lines"
+        fail_msg: "locale -a does not list the database locales."
+
+    - name: "Read the extension schemas."
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -XAt
+          - -d
+          - "{{ item }}"
+          - -c
+          - SELECT extname || ' ' || extnamespace::regnamespace::text FROM pg_extension
+      become: true
+      become_user: postgres
+      loop:
+        - app
+        - french
+      register: pg_extension_schemas
+      changed_when: false
+
+    - name: "Assert the extensions are in the public schema."
+      ansible.builtin.assert:
+        that:
+          - "'pg_trgm public' in pg_extension_schemas.results[0].stdout_lines"
+          - "'unaccent public' in pg_extension_schemas.results[1].stdout_lines"
+        fail_msg: "An extension is missing or is not in the public schema."
+
+    - name: "Count the pg_hba errors."
+      ansible.builtin.command: psql -XAtc "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL"
+      become: true
+      become_user: postgres
+      register: pg_hba_errors
+      changed_when: false
+
+    - name: "Read the pg_hba rules."
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -XAtc
+          - >-
+            SELECT concat_ws(' ', type, array_to_string(database, ','), array_to_string(user_name, ','), address, auth_method)
+            FROM pg_hba_file_rules ORDER BY line_number
+      become: true
+      become_user: postgres
+      register: pg_hba_rules
+      changed_when: false
+
+    - name: "Assert the pg_hba rule order."
+      ansible.builtin.assert:
+        that:
+          - pg_hba_errors.stdout == '0'
+          - pg_hba_rules.stdout_lines[:4] == expected_first
+          - pg_hba_rules.stdout_lines[-1] == 'host all all 192.0.2.0 scram-sha-256'
+        fail_msg: "The pg_hba rules are {{ pg_hba_rules.stdout_lines }}."
+      vars:
+        expected_first:
+          - "local all postgres peer"
+          - "host app app 127.0.0.1 scram-sha-256"
+          - "local postgres alloy_monitor scram-sha-256"
+          - "local all all peer"
+
+    - name: "Verify the pg_monitor membership."
+      ansible.builtin.command: psql -XAtc "SELECT pg_has_role('alloy_monitor', 'pg_monitor', 'MEMBER')"
+      become: true
+      become_user: postgres
+      register: pg_monitor_member
+      changed_when: false
+      failed_when: pg_monitor_member.stdout != 't'
+
+    - name: "Read the server log."
+      ansible.builtin.slurp:
+        src: /var/log/postgresql/postgresql-18-main.log
+      register: pg_log
+
+    # Without a logged statement, the next assertions prove nothing.
+    - name: "Assert the server logs the statements."
+      ansible.builtin.assert:
+        that:
+          - >-
+            'statement: CREATE DATABASE "french"' in pg_log.content | b64decode
+        fail_msg: "The server log has no CREATE DATABASE statement."
+
+    - name: "Assert the server log has no password statement and no verifier."
+      ansible.builtin.assert:
+        that:
+          - pg_log.content | b64decode is not search('SCRAM-SHA-256\$[0-9]')
+          - "'CREATE USER' not in pg_log.content | b64decode"
+          - "'ALTER ROLE' not in pg_log.content | b64decode"
+        fail_msg: "The server log has a password statement or a verifier."
+        quiet: true
+
+    - name: "Assert the server log has no test password."
+      ansible.builtin.assert:
+        that:
+          - test_passwords[item] not in pg_log.content | b64decode
+          - test_passwords[item] | replace("'", "''") not in pg_log.content | b64decode
+        fail_msg: "The server log has the password of {{ item }}."
+        quiet: true
+      loop: "{{ test_passwords | list }}"
+
+    # The stanza has no backup until the first timer run, so the unit runs a full backup here.
+    - name: "Run a full backup with the systemd unit."
+      ansible.builtin.systemd_service:
+        name: pgbackrest-backup@full.service
+        state: started
+      changed_when: false
+
+    - name: "Verify the pgbackrest stanza."
+      ansible.builtin.command: pgbackrest --stanza=molecule info --output=json
+      become: true
+      become_user: postgres
+      register: pgbackrest_info
+      changed_when: false
+
+    - name: "Assert the pgbackrest stanza is OK."
+      ansible.builtin.assert:
+        that:
+          - (pgbackrest_info.stdout | from_json)[0].status.code == 0
+        fail_msg: "The pgbackrest stanza status is not OK."
+        success_msg: "The pgbackrest stanza status is OK."
+
+    - name: "Verify the pgbackrest backup timers."
+      ansible.builtin.shell: systemctl is-enabled {{ item }}; systemctl is-active {{ item }}  # noqa: command-instead-of-module
+      loop:
+        - pgbackrest-full.timer
+        - pgbackrest-diff.timer
+      register: pgbackrest_timers
+      changed_when: false
+      failed_when: false
+
+    - name: "Assert the pgbackrest backup timers are enabled and active."
+      ansible.builtin.assert:
+        that:
+          - pgbackrest_timers.results | map(attribute='stdout_lines') | unique | list == [['enabled', 'active']]
+        fail_msg: "The pgbackrest backup timers are missing, not enabled or not active."
+        success_msg: "The pgbackrest backup timers are enabled and active."

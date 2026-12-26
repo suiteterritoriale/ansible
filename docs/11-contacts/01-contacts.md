@@ -8,8 +8,8 @@ The role deploys multiple independent sub-applications under the `contacts` Unix
 separate systemd user unit. All sub-apps are disabled by default and must be explicitly enabled.
 
 > [!NOTE]
-> This collection does not provision PostgreSQL or Redis. You must provide them externally
-> before you deploy Contacts.
+> This collection does not provision Redis. You must provide it externally before you deploy Contacts.
+> The `postgresql` role can provision PostgreSQL. See [PostgreSQL](../50-postgresql/01-postgresql.md).
 
 ## Sub-Applications
 

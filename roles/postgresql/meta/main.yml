@@ -1,0 +1,22 @@
+---
+dependencies: []
+
+galaxy_info:
+  role_name: postgresql
+  author: La Suite territoriale
+  company: Agence Nationale de la Cohésion des Territoires
+  description: This role installs, manages and configures PostgreSQL on Debian systems, as a standalone server or as a repmgr cluster.
+  license: MIT
+  min_ansible_version: 2.18.0
+  issue_tracker_url: https://github.com/suiteterritoriale/ansible/issues
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - suiteterritoriale
+    - system
+    - postgresql
+    - database
+    - repmgr
+    - pgbackrest
