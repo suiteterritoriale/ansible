@@ -1,0 +1,17 @@
+{{ ansible_managed | comment }}
+STANZA={{ st_postgresql_pgbackrest_stanza | quote }}
+PGVER={{ st_postgresql_version | string | quote }}
+PGPORT={{ st_postgresql_port | string | quote }}
+UNIT={{ ('postgresql@' ~ st_postgresql_version ~ '-main') | quote }}
+PGDATA={{ ('/var/lib/postgresql/' ~ st_postgresql_version ~ '/main') | quote }}
+PG_LOG={{ ('/var/log/postgresql/postgresql-' ~ st_postgresql_version ~ '-main.log') | quote }}
+REPMGR_CONF="/etc/repmgr.conf"
+REPMGR_USER={{ st_postgresql_repmgr_user | quote }}
+REPMGR_DB={{ st_postgresql_repmgr_database | quote }}
+NODE_NAME={{ st_postgresql_repmgr_node.name | quote }}
+NODE_ADDRESS={{ st_postgresql_repmgr_node_address | quote }}
+NEVER_PRIMARY={{ 'true' if st_postgresql_repmgr_node.never_primary | default(false) else 'false' }}
+FAILOVER={{ st_postgresql_repmgr_failover | quote }}
+REPMGRD_UNIT={{ ('repmgrd@' ~ st_postgresql_version ~ '-main') | quote }}
+WAIT_TIMEOUT={{ st_postgresql_repmgr_standby_wait_timeout | string | quote }}
+NODES=({{ st_postgresql_repmgr_addresses | map('quote') | join(' ') }})

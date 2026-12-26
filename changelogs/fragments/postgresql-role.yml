@@ -1,0 +1,2 @@
+minor_changes:
+  - "postgresql: added the ``postgresql`` role. It installs PostgreSQL from the PGDG apt repository, as a standalone server or as a repmgr cluster, and it can manage pgbackrest backups."

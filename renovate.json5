@@ -39,6 +39,12 @@
       matchPackageNames: ["python", "docker.io/python", "docker.io/library/python"],
       allowedVersions: "<3.15",
     },
+    // community.general 14 needs ansible-core 2.19; the collection still supports 2.18.
+    {
+      matchManagers: ["ansible-galaxy"],
+      matchPackageNames: ["community.general"],
+      allowedVersions: "<14",
+    },
     // cadvisor, caddy and valkey are pinned in more than one role. Collapse each
     // into a single grouped PR instead of one per file.
     {

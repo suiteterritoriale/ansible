@@ -19,7 +19,8 @@ It ships its own `HEALTHCHECK` (`node ./healthcheck.js`
 the role neither defines a healthcheck nor runs a separate migration step.
 
 > [!NOTE]
-> This collection does not provision PostgreSQL. You must provide it externally
+> The `postgresql` role can provision PostgreSQL. See [PostgreSQL](../50-postgresql/01-postgresql.md).
+> Otherwise, you must provide it externally
 > before deploying Projects (via `DATABASE_URL`). We recommend a managed database
 > service such as [Scalingo](https://scalingo.com) or [Scaleway](https://www.scaleway.com).
 
@@ -130,8 +131,7 @@ storage cannot work across instances.
 > scaling via optional Redis adapters). Until it lands in the release pinned by
 > `st_projects_tag`, override the tag explicitly. On an older image the
 > variable is silently ignored and each instance keeps its in-memory behaviour.
-> This collection does not provision Redis: provide it externally, like
-> PostgreSQL.
+> This collection does not provision Redis. You must provide it externally.
 
 ## Upgrades & rollback
 

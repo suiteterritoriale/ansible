@@ -7,9 +7,10 @@ The role deploys multiple independent sub-applications under the `messages` Unix
 user unit. All sub-apps are disabled by default and must be explicitly enabled.
 
 > [!NOTE]
-> This collection does not provision PostgreSQL, Redis, S3 or OpenSearch. You must provide
-> these externally before deploying Messages. We recommend using managed database services from
-> cloud providers such as [Scalingo](https://scalingo.com) or [Scaleway](https://www.scaleway.com).
+> This collection does not provision Redis, S3 or OpenSearch. You must provide these externally before deploying
+> Messages. The `postgresql` role can provision PostgreSQL. See [PostgreSQL](../50-postgresql/01-postgresql.md).
+> We recommend using managed database services from cloud providers such as [Scalingo](https://scalingo.com) or
+> [Scaleway](https://www.scaleway.com).
 
 ## Sub-Applications
 

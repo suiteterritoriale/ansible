@@ -1,0 +1,31 @@
+{{ ansible_managed | comment }}
+
+node_id={{ st_postgresql_repmgr_node.node_id }}
+node_name='{{ st_postgresql_repmgr_node.name }}'
+# No password here: repmgr and the postgres server both read it from .pgpass.
+conninfo='host={{ st_postgresql_repmgr_node_address }} port={{ st_postgresql_port }} user={{ st_postgresql_repmgr_user }} dbname={{ st_postgresql_repmgr_database }} connect_timeout=10'
+
+data_directory='/var/lib/postgresql/{{ st_postgresql_version }}/main'
+config_directory='/etc/postgresql/{{ st_postgresql_version }}/main'
+pg_bindir='/usr/lib/postgresql/{{ st_postgresql_version }}/bin'
+repmgr_bindir='/usr/lib/postgresql/{{ st_postgresql_version }}/bin'
+
+use_replication_slots=false
+
+# repmgrd does not run in manual mode, so pgmanage enforces this value.
+# Value 0 stops an automatic repmgrd election. repmgr cluster show displays the value.
+priority={{ 0 if st_postgresql_repmgr_node.never_primary | default(false) else 100 }}
+
+failover={{ st_postgresql_repmgr_failover }}
+{% if st_postgresql_repmgr_failover == 'automatic' %}
+promote_command='/usr/bin/repmgr standby promote -f /etc/repmgr.conf'
+follow_command='/usr/bin/repmgr standby follow -f /etc/repmgr.conf --upstream-node-id=%n'
+primary_visibility_consensus=true
+{% endif %}
+
+service_start_command='sudo systemctl start postgresql@{{ st_postgresql_version }}-main'
+service_stop_command='sudo systemctl stop postgresql@{{ st_postgresql_version }}-main'
+service_restart_command='sudo systemctl restart postgresql@{{ st_postgresql_version }}-main'
+service_reload_command='sudo systemctl reload postgresql@{{ st_postgresql_version }}-main'
+
+log_level=INFO

@@ -7,8 +7,9 @@ The role deploys multiple independent sub-applications under the `meet` Unix use
 separate systemd user unit. All sub-apps are disabled by default and must be explicitly enabled.
 
 > [!NOTE]
-> This collection does not provision PostgreSQL or S3-compatible storage. You must provide them externally before
-> deploying Meet. We recommend using managed database services from cloud providers such as
+> This collection does not provision S3-compatible storage. You must provide it externally before
+> deploying Meet. The `postgresql` role can provision PostgreSQL. See [PostgreSQL](../50-postgresql/01-postgresql.md).
+> We recommend using managed database services from cloud providers such as
 > [Scalingo](https://scalingo.com) or [Scaleway](https://www.scaleway.com).
 
 ## Sub-Applications

@@ -7,9 +7,10 @@ The role deploys multiple independent sub-applications under the `drive` Unix us
 user unit. All sub-apps are disabled by default and must be explicitly enabled.
 
 > [!NOTE]
-> This collection does not provision PostgreSQL, Redis, or S3-compatible storage. You
-> must provide these externally before deploying Drive. We recommend using managed database
-> services from cloud providers such as [Scalingo](https://scalingo.com) or [Scaleway](https://www.scaleway.com).
+> This collection does not provision Redis or S3-compatible storage. You must provide these externally before
+> deploying Drive. The `postgresql` role can provision PostgreSQL.
+> See [PostgreSQL](../50-postgresql/01-postgresql.md). We recommend using managed database services from cloud
+> providers such as [Scalingo](https://scalingo.com) or [Scaleway](https://www.scaleway.com).
 
 ## Sub-Applications
 

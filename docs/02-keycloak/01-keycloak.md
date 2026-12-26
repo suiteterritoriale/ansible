@@ -20,7 +20,8 @@ The role requires image tag 0.10.0 or later, which ships the Caddy front (messag
 The image is a customized Keycloak distribution from the Suite Territoriale project.
 
 > [!NOTE]
-> This collection does not provision PostgreSQL. You must provide it externally before
+> The `postgresql` role can provision PostgreSQL. See [PostgreSQL](../50-postgresql/01-postgresql.md).
+> Otherwise, you must provide it externally before
 > deploying Keycloak. We recommend using managed database services from cloud providers such as
 > [Scalingo](https://scalingo.com) or [Scaleway](https://www.scaleway.com).
 
