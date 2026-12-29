@@ -23,6 +23,8 @@ import re
 from . import manifest, tree
 from .models import BACKEND_ANSIBLE_VAULT, BACKEND_HASHI_VAULT
 
+LOOKUP_NAME = "suitenumerique.st.hashi_vault"
+
 
 def hashi_lookup_ref(term: str) -> str:
     """Build the env-blob Jinja ref that resolves a secret through OpenBao.
@@ -31,7 +33,7 @@ def hashi_lookup_ref(term: str) -> str:
     surrounding single-quoted Jinja string literal.
     """
     escaped = term.replace("\\", "\\\\").replace("'", "\\'")
-    return "{{ lookup('community.hashi_vault.hashi_vault', '" + escaped + "') }}"
+    return "{{ lookup('" + LOOKUP_NAME + "', '" + escaped + "') }}"
 
 
 # Inline markers: @openbao(<path>) or @vault(<path>). Everything between the

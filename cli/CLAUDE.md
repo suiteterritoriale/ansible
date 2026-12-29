@@ -42,19 +42,22 @@ Committed by the operator, per `(app, env, component)`:
   and merges the result back (`core/envblob.merge`). Reuse writes nothing.
   Override rebuilds from scratch and regenerates the core's own secrets.
 - **upgrade** (`cmd/upgrade.py`): refuses when behind upstream or when the
-  installed CLI is older than the pin (exit 1). Then realigns the pin, replays
-  every unit that `core/upgrades.needed` flags (`ReplayAction.SILENT`, or
-  `MODIFY` when a flag is full_replay), prints the manual steps, and cleans
-  `.st-cli/`. A crashed run resumes on a plain re-run.
-- **deploy** (`cmd/deploy.py`): pin and flag gate → `sshuser.ensure_ssh_user`
+  installed CLI is older than the pin (exit 1). Then realigns the pin, cleans
+  `.st-cli/` when the pin changed, replaces the `community.hashi_vault` lookup
+  name (`core/legacylookup.py`), replays every unit that `core/upgrades.needed`
+  flags (`ReplayAction.SILENT`, or `MODIFY` when a flag is full_replay), and
+  prints the manual steps. It does not report success when a replay failed or a
+  file needs a manual change. A crashed run resumes on a plain re-run.
+- **deploy** (`cmd/deploy.py`): pin, collection version, old lookup and flag gates → `sshuser.ensure_ssh_user`
   → `drift.preflight` (generate + galaxy install) → `runner.play` per unit,
   `serial: 1`, two phases (`base` as root, `deploy` as the app user).
 - **doctor** (`core/drift.py`): offline and warn-only. Lists pending flags and
   an env-key diff between a fresh render and the committed blob.
 - **restart / ps / logs / oneoff / reset** (`cmd/remote.py`): direct `ssh`.
   `-H/--host` is the inventory alias. They never block on versions. `reset`
-  tears down the unit over ssh, then redeploys it through `generate`,
-  `runner.galaxy_install` and `runner.play`, limited to the selected host.
+  runs `generate` and `runner.galaxy_install` after the confirmation and before
+  the teardown, so a bad pin removes nothing. It then tears down the unit over
+  ssh and runs `runner.play`, limited to the selected host.
   `oneoff --image` passes a compose override on file descriptor 3, as a second
   `-f` after `compose.yaml`. `sudo -i` does not escape `$` and turns a newline
   into a line continuation, so `_as_user` base64-encodes a command that
@@ -203,11 +206,12 @@ every subcommand and never blocks:
 The pull makes the installed CLI newer than the pin. The `st-cli upgrade`
 hint then appears on the next command.
 
-`deploy` blocks in two cases only, before any ssh or network side effect:
-installed < pin, or a pending flag whose version is at or below the pin (the
-replay is missing or crashed; the fix is `st-cli upgrade`). Every other pending
-flag is a warning. There is no override flag for this gate. `upgrade` moves the pin. `docker pull` moves the installed
-CLI. Nothing else writes the pin. `ST_CLI_NO_UPSTREAM_CHECK` disables the
+`deploy` blocks in four cases only, before any ssh or network side effect:
+installed < pin, a `versions.collection` release below 0.9.0, the old
+`community.hashi_vault` lookup name, or a pending flag whose version is at or
+below the pin (the replay is missing or crashed). The fix for the last three
+is `st-cli upgrade`. A branch name or a commit SHA passes the version gate. Every other pending flag is a warning. There is no override flag for this gate. `upgrade` moves the pin. `docker pull` moves the installed
+CLI. `bootstrap` writes the pin of a new repo, nothing else writes it. `ST_CLI_NO_UPSTREAM_CHECK` disables the
 global callback and the upstream gate of `st-cli upgrade`.
 
 ## 5. Module map
@@ -221,9 +225,10 @@ global callback and the upstream gate of `st-cli upgrade`.
 | `core/writer.py` | Writes `vars.yml` / `vault.yml` / hosts. Merges on rebootstrap, skips an unchanged vault write. |
 | `core/prompts.py` | questionary primitives, `Recovered`, `silent_replay()`, `suspend_silent()`. `_password` never auto-accepts. |
 | `core/secretbackend.py` | `AnsibleVaultBackend` (values in `vault.yml`) and `HashiVaultBackend` (reference-only lookup refs, mints nothing). |
+| `core/legacylookup.py` | Finds and replaces the `community.hashi_vault` lookup in the committed tree. `require_migrated` blocks `deploy` and `reset`, and skips a directory that it cannot read. `unsupported_options` reports, as a best effort, settings that the new lookup can refuse (`upgrade`, `reset`); it never blocks. The collection has no Galaxy dependency: never add one. |
 | `core/upgrades.py` | `needed`, `newest_per_unit`, `pending_warnings`, `new_component_offers`, `parse_version`. |
 | `core/drift.py` | `pending_needs`, `check_app`, `format_need`, env-key diff, `preflight`. |
-| `core/pin.py` | `PinState`, `compare(m)`, `require_not_older(m, retry_hint)` raises `StCliError` when the CLI is older than the pin. |
+| `core/pin.py` | `PinState`, `compare(m)`, `require_not_older(m, retry_hint)` raises `StCliError` when the CLI is older than the pin. `require_installable(m)` refuses a collection release below 0.9.0 (`deploy`, `reset`). `source_path()` reads `ST_CLI_COLLECTION_SOURCE`. |
 | `core/upstream.py` | Upstream tag lookup, `is_behind`, `install_hint`, `maybe_warn_upgrade`. |
 | `core/manifest.py` | `.st-cli.yml` I/O: pins, units, secret backend, `ssh_user`. |
 | `core/tree.py` | Committed tree I/O with ruamel round-trip, `!vault` scalars, INI hosts, `find_host`, `iter_targeted_hosts`, `yaml_safe` for read-only resources. `group_name` normalises dashes for inventory groups (app_name `file-scanner` → `[file_scanner]`), applied on write and on read/targeting. |

@@ -53,7 +53,7 @@ def test_recover_parses_blob_verbatim_refs_and_equals(repo):
     data = tree.load_vars("meet", "prod", "meet")
     data["st_meet_backend_env"] = (
         "DJANGO_SECRET_KEY={{ vault_django_secret_key }}\n"
-        "DATABASE_URL={{ lookup('community.hashi_vault.hashi_vault', 'kv/data/db:url') }}\n"
+        "DATABASE_URL={{ lookup('suitenumerique.st.hashi_vault', 'kv/data/db:url') }}\n"
         "DB_PASSWORD=postgres://user:pw@host/db?opt=1\n"
     )
     tree.save_vars("meet", "prod", "meet", data)
@@ -62,7 +62,7 @@ def test_recover_parses_blob_verbatim_refs_and_equals(repo):
     assert answers["DJANGO_SECRET_KEY"] == "{{ vault_django_secret_key }}"
     assert (
         answers["DATABASE_URL"]
-        == "{{ lookup('community.hashi_vault.hashi_vault', 'kv/data/db:url') }}"
+        == "{{ lookup('suitenumerique.st.hashi_vault', 'kv/data/db:url') }}"
     )
     assert answers["DB_PASSWORD"] == "postgres://user:pw@host/db?opt=1"
 

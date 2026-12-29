@@ -60,7 +60,7 @@ def test_play_forwards_limit_to_ansible(repo, monkeypatch):
     tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1", "10.0.0.2"])
     manifest.save_manifest(
         StCliManifest(
-            "0.0.19", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
         )
     )
     tree.save_vars("drive", "prod", "drive", tree.load_vars("drive", "prod", "drive"))
@@ -72,3 +72,15 @@ def test_play_forwards_limit_to_ansible(repo, monkeypatch):
     runner.play("drive", "prod", "drive", limit="10.0.0.2")
     cmd = captured["cmd"]
     assert cmd[cmd.index("--limit") + 1] == "10.0.0.2"
+
+
+def test_galaxy_install_never_fetches_dependencies(repo, monkeypatch):
+    """An old collection pin declares Galaxy dependencies: the install skips them."""
+    seed_drive_unit(repo)
+    generate.generate_all("drive", "prod")
+    captured: dict = {}
+    monkeypatch.setattr(runner, "_run", lambda cmd: captured.update(cmd=cmd) or 0)
+
+    runner.galaxy_install()
+
+    assert "--no-deps" in captured["cmd"]

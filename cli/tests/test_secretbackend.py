@@ -29,12 +29,12 @@ def test_hashi_lookup_ref_plain_term():
     ref = hashi_lookup_ref("kv/data/meet/prod:django")
     assert (
         ref
-        == "{{ lookup('community.hashi_vault.hashi_vault', 'kv/data/meet/prod:django') }}"
+        == "{{ lookup('suitenumerique.st.hashi_vault', 'kv/data/meet/prod:django') }}"
     )
     assert "kv/data/meet/prod:django" in ref  # no path munging
     assert (
         hashi_lookup_ref("nocolon")
-        == "{{ lookup('community.hashi_vault.hashi_vault', 'nocolon') }}"
+        == "{{ lookup('suitenumerique.st.hashi_vault', 'nocolon') }}"
     )
 
 
@@ -43,7 +43,7 @@ def test_hashi_lookup_ref_single_quote_is_escaped():
     ref = hashi_lookup_ref("kv/data/x') }}{{ lookup('evil")
     assert (
         ref
-        == "{{ lookup('community.hashi_vault.hashi_vault', 'kv/data/x\\') }}{{ lookup(\\'evil') }}"
+        == "{{ lookup('suitenumerique.st.hashi_vault', 'kv/data/x\\') }}{{ lookup(\\'evil') }}"
     )
     # the unescaped break-out sequence must NOT be present…
     assert "x') }}" not in ref
@@ -54,7 +54,7 @@ def test_hashi_lookup_ref_single_quote_is_escaped():
 def test_hashi_lookup_ref_backslash_is_escaped():
     """A backslash is doubled so it cannot escape the following closing quote."""
     ref = hashi_lookup_ref("kv\\data")
-    assert ref == "{{ lookup('community.hashi_vault.hashi_vault', 'kv\\\\data') }}"
+    assert ref == "{{ lookup('suitenumerique.st.hashi_vault', 'kv\\\\data') }}"
 
 
 def test_hashi_render_no_marker_is_literal():
@@ -173,7 +173,7 @@ def test_hashi_env_secret_embeds_lookup_term_and_no_vault_yml(repo, monkeypatch)
 
     # the env answer is a lookup ref embedding the term verbatim
     assert (
-        "lookup('community.hashi_vault.hashi_vault', 'kv/data/meet/prod:django')"
+        "lookup('suitenumerique.st.hashi_vault', 'kv/data/meet/prod:django')"
         in answers["DJANGO_SECRET_KEY"]
     )
     # no vault buffer, so _write_vault would no-op and write no vault.yml
@@ -187,7 +187,9 @@ def test_hashi_env_secret_embeds_lookup_term_and_no_vault_yml(repo, monkeypatch)
     tree.save_vars("meet", "prod", "meet", data)
     raw = (repo / "meet/prod/meet/vars.yml").read_text()
     assert "gen-super-secret" not in raw  # secret value never committed
-    assert "lookup('community.hashi_vault" in raw  # lookup ref is in the env blob
+    assert (
+        "lookup('suitenumerique.st.hashi_vault" in raw
+    )  # lookup ref is in the env blob
     # and no vault.yml was written
     assert not paths.vault_path("meet", "prod", "meet").exists()
 
@@ -224,7 +226,7 @@ def test_hashi_var_secret_sets_pvars_lookup_ref(repo, monkeypatch):
     backend.var_secret(
         pvars, "st_meet_livekit_api_key", "minted-token", component="livekit"
     )
-    assert "lookup('community.hashi_vault" in pvars["st_meet_livekit_api_key"]
+    assert "lookup('suitenumerique.st.hashi_vault" in pvars["st_meet_livekit_api_key"]
     assert (
         "minted-token" not in pvars["st_meet_livekit_api_key"]
     )  # value ignored, not in plaintext
@@ -258,7 +260,7 @@ def test_hashi_shared_provider_secret_single_source(repo, monkeypatch):
     assert calls == {"term": 1}
     # both sides carry the SAME lookup ref
     assert pvars["st_meet_livekit_api_key"] == answers["LIVEKIT_API_KEY"]
-    assert "lookup('community.hashi_vault" in answers["LIVEKIT_API_KEY"]
+    assert "lookup('suitenumerique.st.hashi_vault" in answers["LIVEKIT_API_KEY"]
     # value ignored: never in plaintext, never written (reference-only)
     assert "minted-token" not in pvars["st_meet_livekit_api_key"]
 

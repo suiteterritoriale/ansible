@@ -2,9 +2,49 @@
 - name: Prepare
   hosts: instance
   become: true
+  vars:
+    registry_dir: /opt/molecule-registry
   tasks:
-    - name: "Install acl for vagrant box default setup"
+    - name: "Install acl for vagrant box default setup, podman and htpasswd for the test registry"
       ansible.builtin.apt:
         name:
           - acl
+          - apache2-utils
+          - podman
         update_cache: true
+
+    - name: "Create the directory of the test registry"
+      ansible.builtin.file:
+        path: "{{ registry_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: "Write the password file of the test registry"
+      ansible.builtin.command:
+        argv: [htpasswd, -Bbc, "{{ registry_dir }}/htpasswd", registryuser, registrypassword]
+        creates: "{{ registry_dir }}/htpasswd"
+
+    - name: "Allow plain HTTP to the test registry"
+      ansible.builtin.copy:
+        dest: /etc/containers/registries.conf.d/50-molecule-registry.conf
+        content: |
+          [[registry]]
+          location = "localhost:5000"
+          insecure = true
+        mode: "0644"
+
+    - name: "Start the test registry with password authentication"
+      ansible.builtin.command:
+        argv:
+          - podman
+          - run
+          - --detach
+          - --replace
+          - --name=molecule-registry
+          - --publish=127.0.0.1:5000:5000
+          - --volume={{ registry_dir }}:/auth:ro
+          - --env=REGISTRY_AUTH=htpasswd
+          - --env=REGISTRY_AUTH_HTPASSWD_REALM=molecule
+          - --env=REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd
+          - docker.io/library/registry:3
+      changed_when: true

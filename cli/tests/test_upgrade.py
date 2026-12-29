@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
-from helpers import seed_creds, seed_scaffolding_artifacts, set_flags
+import pytest
+from helpers import (
+    seed_creds,
+    seed_scaffolding_artifacts,
+    set_flags,
+)
 
 import st_cli
-from st_cli.core import manifest, paths, ui
+from st_cli.core import legacylookup, manifest, paths, ui
+from st_cli.core.errors import StCliError
 from st_cli.core.models import StCliManifest, UnitState
 
 
@@ -366,6 +372,53 @@ def test_upgrade_second_run_no_needs_is_noop(repo, mocker, tmp_path, monkeypatch
     )
     assert not any(
         "upgrade complete" in str(c.args[0]) for c in success_spy.call_args_list
+    )
+
+
+def test_upgrade_migrates_the_lookup_name_before_the_replays(
+    repo, mocker, tmp_path, monkeypatch
+):
+    """Check that upgrade replaces community.hashi_vault before it replays a unit,
+    also in a term built with an expression."""
+    from st_cli.cmd import upgrade as upgrade_mod
+
+    seed_creds(repo)
+    manifest.save_manifest(
+        StCliManifest(
+            "0.0.99", "0.0.99", [UnitState("meet", "prod", "meet", "managed", "0.0.1")]
+        )
+    )
+    set_flags(
+        monkeypatch,
+        tmp_path,
+        [{"version": "0.0.50", "apps": ["meet"], "reason": "r", "link": ""}],
+    )
+    mocker.patch.object(st_cli, "__version__", "0.0.99")
+    vars_file = paths.vars_path("meet", "prod", "meet")
+    vars_file.parent.mkdir(parents=True, exist_ok=True)
+    vars_file.write_text(
+        "st_meet_backend_env: |\n"
+        "  A={{ lookup('community.hashi_vault.hashi_vault', "
+        "'kv/data/' + st_env + '/meet:a') }}\n"
+    )
+    seen: list[str] = []
+    mocker.patch.object(
+        upgrade_mod.bootstrap_mod,
+        "bootstrap",
+        side_effect=lambda *a, **k: seen.append(vars_file.read_text()),
+    )
+    success_spy = mocker.patch.object(ui, "success")
+
+    upgrade_mod.upgrade()
+
+    assert vars_file.read_text() == (
+        "st_meet_backend_env: |\n"
+        "  A={{ lookup('suitenumerique.st.hashi_vault', "
+        "'kv/data/' + st_env + '/meet:a') }}\n"
+    )
+    assert seen == [vars_file.read_text()]
+    assert any(
+        "meet/prod/meet/vars.yml" in str(c.args[0]) for c in success_spy.call_args_list
     )
 
 
@@ -733,3 +786,66 @@ def test_upgrade_no_warning_prints_no_manual_steps_block(
 
     warn_lines = [str(c.args[0]) for c in warn_spy.call_args_list]
     assert not any("Manual steps for this upgrade:" in line for line in warn_lines)
+
+
+@pytest.mark.parametrize("kind", ["remaining", "unsupported"])
+def test_upgrade_with_a_file_to_change_by_hand_is_not_complete(repo, mocker, kind):
+    from st_cli.cmd import upgrade as upgrade_mod
+
+    seed_creds(repo)
+    manifest.save_manifest(StCliManifest("0.0.19", "0.0.19", []))
+    mocker.patch.object(st_cli, "__version__", "0.0.20")
+    path = paths.vars_path("meet", "prod", "meet")
+    mocker.patch.object(
+        legacylookup,
+        "migrate",
+        return_value=([], [path] if kind == "remaining" else []),
+    )
+    mocker.patch.object(
+        legacylookup,
+        "unsupported_options",
+        return_value=[(path, "bad setting")] if kind == "unsupported" else [],
+    )
+    warn = mocker.patch.object(ui, "warn")
+    success = mocker.patch.object(ui, "success")
+
+    upgrade_mod.upgrade()
+
+    warned = [str(c.args[0]) for c in warn.call_args_list]
+    remaining = kind == "remaining"
+    assert any("`st-cli deploy` refuses" in w for w in warned) is remaining
+    assert any("new lookup can refuse" in w for w in warned) is not remaining
+    assert any("meet/prod/meet/vars.yml" in w for w in warned)
+    assert any("bad setting" in w for w in warned) is (kind == "unsupported")
+    assert not any("upgrade complete" in str(c.args[0]) for c in success.call_args_list)
+
+
+def test_upgrade_rerun_after_a_write_failure_completes(repo, mocker):
+    from st_cli.cmd import upgrade as upgrade_mod
+
+    seed_creds(repo)
+    manifest.save_manifest(
+        StCliManifest(
+            "0.0.19", "0.0.19", [UnitState("meet", "prod", "meet", "managed")]
+        )
+    )
+    mocker.patch.object(st_cli, "__version__", "0.0.20")
+    seed_scaffolding_artifacts()
+    migrate = mocker.patch.object(
+        legacylookup, "migrate", side_effect=StCliError("Cannot write x.")
+    )
+
+    with pytest.raises(StCliError, match="Cannot write"):
+        upgrade_mod.upgrade()
+
+    assert manifest.load_manifest().cli_version == "0.0.20"
+    assert not (repo / ".st-cli/ansible.cfg").exists()
+
+    migrate.side_effect = None
+    migrate.return_value = ([paths.vars_path("meet", "prod", "meet")], [])
+    success = mocker.patch.object(ui, "success")
+
+    upgrade_mod.upgrade()
+
+    assert not (repo / ".st-cli/playbooks").exists()
+    assert any("upgrade complete" in str(c.args[0]) for c in success.call_args_list)

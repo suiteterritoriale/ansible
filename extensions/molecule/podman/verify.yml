@@ -146,6 +146,132 @@
         fail_msg: "Linger is not enabled for testuser."
         success_msg: "Linger is enabled for testuser."
 
+    - name: "Read the persisted first unprivileged port"
+      ansible.builtin.slurp:
+        src: /etc/sysctl.d/99-podman.conf
+      register: sysctl_file
+
+    - name: "Read the live first unprivileged port"
+      ansible.builtin.command:
+        argv: [sysctl, -n, net.ipv4.ip_unprivileged_port_start]
+      register: sysctl_live
+      changed_when: false
+
+    - name: "Assert the first unprivileged port is 80 in the file and live"
+      ansible.builtin.assert:
+        that:
+          - sysctl_file.content | b64decode == "net.ipv4.ip_unprivileged_port_start=80\n"
+          - sysctl_live.stdout == "80"
+        fail_msg: "The first unprivileged port is not 80."
+        success_msg: "The first unprivileged port is 80."
+
+    - name: "Reset the live first unprivileged port, and keep the file"
+      ansible.builtin.command:
+        argv: [sysctl, -w, net.ipv4.ip_unprivileged_port_start=1024]
+      changed_when: true
+
+    - name: "Run the podman install tasks again"
+      ansible.builtin.import_role:
+        name: suitenumerique.st.podman
+        tasks_from: install.yml
+      vars:
+        st_podman_unprivileged_port_start: "80"
+
+    - name: "Read the live first unprivileged port after the second run"
+      ansible.builtin.command:
+        argv: [sysctl, -n, net.ipv4.ip_unprivileged_port_start]
+      register: sysctl_live_again
+      changed_when: false
+
+    - name: "Assert the second run corrects the live value"
+      ansible.builtin.assert:
+        that:
+          - sysctl_live_again.stdout == "80"
+        fail_msg: "The live first unprivileged port is {{ sysctl_live_again.stdout }}."
+        success_msg: "The second run corrects the live first unprivileged port."
+
+    - name: "Run the podman install tasks with a port that the kernel refuses"
+      block:
+        - name: "Import the podman install tasks with the refused port"
+          ansible.builtin.import_role:
+            name: suitenumerique.st.podman
+            tasks_from: install.yml
+          vars:
+            st_podman_unprivileged_port_start: "70000"
+
+        - name: "Fail when the kernel accepts the port"
+          ansible.builtin.fail:
+            msg: "The role accepted the port 70000."
+      rescue:
+        - name: "Assert the kernel refused the port"
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name == "Set the live first unprivileged port."
+            fail_msg: "The task '{{ ansible_failed_task.name }}' failed."
+
+    - name: "Read the persisted first unprivileged port after the refused port"
+      ansible.builtin.slurp:
+        src: /etc/sysctl.d/99-podman.conf
+      register: sysctl_file_refused
+
+    - name: "Assert the refused port is not persisted"
+      ansible.builtin.assert:
+        that:
+          - sysctl_file_refused.content | b64decode == "net.ipv4.ip_unprivileged_port_start=80\n"
+        fail_msg: "The file contains a refused value."
+
+    - name: "Read the registry auth file of testuser"
+      ansible.builtin.stat:
+        path: /opt/testuser/.config/containers/auth.json
+      register: auth_file
+
+    - name: "Read the login of testuser on the test registry"
+      become: true
+      become_user: testuser
+      become_method: ansible.builtin.sudo
+      become_flags: "-i"
+      ansible.builtin.command:
+        argv: [podman, login, --get-login, --authfile, /opt/testuser/.config/containers/auth.json, "localhost:5000"]
+      register: registry_login
+      changed_when: false
+
+    - name: "Assert testuser is logged in to the test registry"
+      ansible.builtin.assert:
+        that:
+          - auth_file.stat.exists
+          - auth_file.stat.mode == "0600"
+          - auth_file.stat.pw_name == "testuser"
+          - registry_login.stdout == "registryuser"
+        fail_msg: "testuser is not logged in to the test registry."
+        success_msg: "testuser is logged in to the test registry."
+
+    - name: "Log in with a wrong password"
+      become: true
+      become_user: testuser
+      become_method: ansible.builtin.sudo
+      become_flags: "-i"
+      suitenumerique.st.podman_login:
+        registry: "localhost:5000"
+        username: "registryuser"
+        password: "wrongpassword"
+        authfile: /opt/testuser/.config/containers/auth.json
+      no_log: true
+      register: wrong_login
+      failed_when: false
+
+    - name: "Read the registry auth file after the wrong password"
+      ansible.builtin.stat:
+        path: /opt/testuser/.config/containers/auth.json
+      register: auth_file_after_wrong_login
+
+    - name: "Assert a wrong password fails and keeps the auth file"
+      ansible.builtin.assert:
+        that:
+          - wrong_login.rc | default(0) != 0
+          - auth_file_after_wrong_login.stat.checksum == auth_file.stat.checksum
+        fail_msg: "A wrong password did not fail, or it changed the auth file."
+        success_msg: "A wrong password fails and keeps the auth file."
+
     - name: "Verify test application directory exists"
       ansible.builtin.stat:
         path: "/opt/testuser/testapp"

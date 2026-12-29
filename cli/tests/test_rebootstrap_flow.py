@@ -2292,7 +2292,7 @@ def test_hashi_recovered_blobs_encrypt_keys_not_reprompted(monkeypatch):
     fresh lookup-term prompt."""
     encrypt_keys_json = (
         '{"1": {"algo": "aes-gcm", "secret": '
-        "\"{{ lookup('community.hashi_vault.hashi_vault', "
+        "\"{{ lookup('suitenumerique.st.hashi_vault', "
         "'kv/data/messages:MESSAGES_BLOBS_ENCRYPT_KEY') }}\", "
         '"active": true}}'
     )
@@ -2301,7 +2301,7 @@ def test_hashi_recovered_blobs_encrypt_keys_not_reprompted(monkeypatch):
         "STORAGE_MESSAGE_IMPORTS_BUCKET_NAME": "msg-imports",
         "STORAGE_MESSAGE_IMPORTS_ACCESS_KEY": "impkey",
         "STORAGE_MESSAGE_IMPORTS_SECRET_KEY": (
-            "{{ lookup('community.hashi_vault.hashi_vault', "
+            "{{ lookup('suitenumerique.st.hashi_vault', "
             "'kv/data/messages:STORAGE_MESSAGE_IMPORTS_SECRET_KEY') }}"
         ),
         "STORAGE_MESSAGE_IMPORTS_EXPIRE_POLICY": "3600",
@@ -2310,7 +2310,7 @@ def test_hashi_recovered_blobs_encrypt_keys_not_reprompted(monkeypatch):
         "STORAGE_MESSAGE_BLOBS_BUCKET_NAME": "msg-blobs",
         "STORAGE_MESSAGE_BLOBS_ACCESS_KEY": "blobkey",
         "STORAGE_MESSAGE_BLOBS_SECRET_KEY": (
-            "{{ lookup('community.hashi_vault.hashi_vault', "
+            "{{ lookup('suitenumerique.st.hashi_vault', "
             "'kv/data/messages:STORAGE_MESSAGE_BLOBS_SECRET_KEY') }}"
         ),
         "MESSAGES_BLOBS_ENCRYPT_KEYS": encrypt_keys_json,

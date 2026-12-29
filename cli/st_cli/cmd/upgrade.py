@@ -7,10 +7,22 @@ from __future__ import annotations
 
 import os
 import shutil
+from pathlib import Path
 
 import st_cli
 
-from ..core import appmeta, manifest, paths, pin, ui, upgrades, upstream, writer
+from ..core import (
+    appmeta,
+    legacylookup,
+    manifest,
+    paths,
+    pin,
+    secretbackend,
+    ui,
+    upgrades,
+    upstream,
+    writer,
+)
 from ..core.errors import StCliError
 from . import bootstrap as bootstrap_mod
 from .bootstrap import ReplayAction
@@ -38,6 +50,34 @@ def _clean_scaffolding() -> None:
         if d.exists():
             shutil.rmtree(d)
             ui.info(f"Cleaned {d}.")
+
+
+def _migrate_lookups(m) -> tuple[bool, list[Path], list[Path]]:
+    """Replace the community.hashi_vault lookup name in the committed tree.
+
+    Return whether a file changed, the files to change by hand, and the files
+    to check.
+    """
+    pairs = legacylookup.manifest_pairs(m)
+    changed, remaining = legacylookup.migrate(pairs)
+    root = paths.repo_root()
+    for p in changed:
+        ui.success(
+            f"Replaced the community.hashi_vault lookup with "
+            f"{secretbackend.LOOKUP_NAME} in {p.relative_to(root)}."
+        )
+    for p in remaining:
+        ui.warn(
+            f"Manual: {p.relative_to(root)} is reached through a symbolic link, "
+            "is not UTF-8, or uses another community.hashi_vault plugin. Replace "
+            "the lookup with "
+            f"{secretbackend.LOOKUP_NAME} by hand."
+        )
+    unsupported = legacylookup.unsupported_options(pairs)
+    for p, reason in unsupported:
+        ui.warn(f"Manual: {p.relative_to(root)}: {reason}")
+    to_check = list(dict.fromkeys(p for p, _reason in unsupported))
+    return bool(changed), remaining, to_check
 
 
 def upgrade() -> None:
@@ -78,6 +118,11 @@ def upgrade() -> None:
         m.cli_version = installed
         manifest.save_manifest(m)
         ui.success(f"Realigned .st-cli.yml pin to {installed}.")
+        # Now, not at the end: a re-run after a crash sees no pin change.
+        _clean_scaffolding()
+
+    # Before the replays: they merge new lines into the migrated blobs.
+    lookups_migrated, by_hand, to_check = _migrate_lookups(m)
 
     all_needs = upgrades.needed(m)
     needs = upgrades.newest_per_unit(all_needs)
@@ -157,8 +202,6 @@ def upgrade() -> None:
     else:
         ui.info("No pending rebootstraps — all units are up to date.")
 
-    if changed:
-        _clean_scaffolding()
     if manual_steps:
         ui.warn("Manual steps for this upgrade:")
         for app, env, version, text in manual_steps:
@@ -169,7 +212,17 @@ def upgrade() -> None:
         ui.warn("These units stay flagged — fix the error above, then re-run upgrade:")
         for unit in failed:
             ui.warn(f"  {unit}")
-    elif changed or replayed:
+    if by_hand:
+        ui.warn("`st-cli deploy` refuses until you change these files by hand:")
+        for p in by_hand:
+            ui.warn(f"  {p.relative_to(paths.repo_root())}")
+    if to_check:
+        ui.warn("Check these files, the new lookup can refuse these settings:")
+        for p in to_check:
+            ui.warn(f"  {p.relative_to(paths.repo_root())}")
+    if not (failed or by_hand or to_check) and (
+        changed or replayed or lookups_migrated
+    ):
         ui.success(
             "upgrade complete — run `st-cli deploy <app> <env>` to roll the new tags."
         )

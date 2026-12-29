@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..core import (
     appmeta,
     drift,
+    legacylookup,
     manifest,
     pin,
     runner,
@@ -35,6 +36,8 @@ def run(
     meta = appmeta.load_app(app_name)
 
     pin.require_not_older(m, "then retry.")
+    pin.require_installable(m)
+    legacylookup.require_migrated(app_name, env)
 
     blocking: list[str] = []
     for need in drift.pending_needs(app_name, env, components, m=m):

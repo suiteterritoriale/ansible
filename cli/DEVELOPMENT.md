@@ -8,7 +8,7 @@ cd ansible/cli
 
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e '.[dev,full]'       # st-cli + test deps + ansible-core + hvac
+pip install -e '.[dev,full]'       # st-cli + test deps + ansible-core
 
 st-cli --help
 pytest -q                           # run the test suite

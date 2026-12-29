@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import functools
-import importlib.util
-import os
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 
-from . import appmeta, manifest, paths, tree, ui, vault
+from . import appmeta, manifest, paths, pin, tree, ui, vault
 from .errors import StCliError
 from .models import BACKEND_HASHI_VAULT, MODE_EXTERNAL
 
@@ -41,20 +39,10 @@ def generate_all(app: str, env: str) -> None:
     m = manifest.load_manifest()
     meta = appmeta.load_app(app)
 
-    # Pick the scaffolding flags from the per-(app, env) secret backend choice:
-    # ansible-vault emits vault_password_file in ansible.cfg; hashi_vault also
-    # installs community.hashi_vault in galaxy-requirements.
+    # ansible-vault emits vault_password_file in ansible.cfg. hashi_vault needs
+    # nothing more: the collection ships its own lookup.
     sc = manifest.secret_config_for(m, app, env)
     use_vault = sc.backend != BACKEND_HASHI_VAULT
-    hashi_vault = sc.backend == BACKEND_HASHI_VAULT
-    # Only nag when hvac is actually missing, so the warning stays actionable
-    # and goes away once it's installed, instead of firing on every deploy.
-    if hashi_vault and importlib.util.find_spec("hvac") is None:
-        ui.warn(
-            "hashi_vault backend selected but the 'hvac' Python library is not "
-            "installed — the community.hashi_vault lookup plugin needs it to "
-            "resolve secrets at deploy time. Install it with `pip install hvac`."
-        )
 
     paths.st_cli_dir().mkdir(parents=True, exist_ok=True)
     paths.playbooks_dir().mkdir(parents=True, exist_ok=True)
@@ -75,16 +63,8 @@ def generate_all(app: str, env: str) -> None:
     # install a built tarball or a source dir instead of the pinned git tag.
     collection_source = None
     collection_source_type = None
-    source = os.environ.get("ST_CLI_COLLECTION_SOURCE")
-    if source:
-        resolved = Path(source).expanduser()
-        if not resolved.is_absolute():
-            resolved = paths.repo_root() / resolved
-        if not resolved.exists():
-            raise StCliError(
-                f"collection_source path not found: {resolved} "
-                "(set via ST_CLI_COLLECTION_SOURCE)."
-            )
+    resolved = pin.source_path()
+    if resolved is not None:
         collection_source = str(resolved)
         collection_source_type = "dir" if resolved.is_dir() else None
         ui.warn(
@@ -99,7 +79,6 @@ def generate_all(app: str, env: str) -> None:
             collection_version=m.collection_version,
             collection_source=collection_source,
             collection_source_type=collection_source_type,
-            hashi_vault=hashi_vault,
         ),
         encoding="utf-8",
     )

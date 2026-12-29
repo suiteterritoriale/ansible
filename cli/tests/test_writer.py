@@ -178,9 +178,7 @@ def _sample_map() -> CommentedMap:
     data["st_x_env"] = LiteralScalarString(
         "PLAIN=1\nKEY=@openbao(kv/data/x:pw)\nOTHER=2\n"
     )
-    data["st_x_ref"] = (
-        "{{ lookup('community.hashi_vault.hashi_vault', 'kv/data/x:tok') }}"
-    )
+    data["st_x_ref"] = "{{ lookup('suitenumerique.st.hashi_vault', 'kv/data/x:tok') }}"
     data["st_x_flag"] = True
     return data
 
@@ -201,7 +199,7 @@ def test_expand_var_markers_hashi_vault_expands_every_string_leaf():
     assert "OTHER=2" in str(data["st_x_env"])
     # already-rendered lookup ref carries no marker, so it stays unchanged
     assert data["st_x_ref"] == (
-        "{{ lookup('community.hashi_vault.hashi_vault', 'kv/data/x:tok') }}"
+        "{{ lookup('suitenumerique.st.hashi_vault', 'kv/data/x:tok') }}"
     )
     # non-string leaf is untouched
     assert data["st_x_flag"] is True

@@ -10,8 +10,11 @@ Add a `galaxy-requirements.yml` file:
 collections:
   - name: https://github.com/suiteterritoriale/ansible.git
     type: git
-    version: "1"
+    version: "0.8.2"
 ```
+
+`version` must be an exact release tag. Use the
+[latest release](https://github.com/suiteterritoriale/ansible/tags).
 
 Then install:
 

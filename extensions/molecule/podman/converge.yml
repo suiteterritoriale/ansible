@@ -10,6 +10,11 @@
         st_podman_user: "testuser"
         st_podman_uid: "1100"
         st_podman_gid: "1100"
+        st_podman_unprivileged_port_start: "80"
+        st_podman_registries:
+          - registry: "localhost:5000"
+            username: "registryuser"
+            password: "registrypassword"
 
     - name: "Deploy test application"
       ansible.builtin.import_role:

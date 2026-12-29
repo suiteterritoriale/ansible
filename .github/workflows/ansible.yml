@@ -54,6 +54,18 @@ jobs:
           # test checkout so ansible-test sanity doesn't lint it.
           pre-test-cmd: rm -rf cli/
 
+  units:
+    name: Units
+    runs-on: ubuntu-latest
+    steps:
+      - name: Perform unit testing
+        uses: ansible-community/ansible-test-gh-action@6ded727edb598e670ac056a8e680ca4050bac0a3  # release/v1
+        with:
+          ansible-core-version: stable-2.20
+          testing-type: units
+          pull-request-change-detection: false
+          pre-test-cmd: rm -rf cli/
+
   molecule:
     name: Molecule
     runs-on: ubuntu-latest

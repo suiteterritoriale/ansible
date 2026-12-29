@@ -61,7 +61,9 @@ def seed_meet_unit(repo: Path) -> None:
     seed_creds(repo)
     manifest.save_manifest(
         StCliManifest(
-            "0.0.19", "0.0.19", [UnitState("meet", "prod", "meet", "managed")]
+            "0.9.0",
+            "0.0.19",
+            [UnitState("meet", "prod", "meet", "managed")],
         )
     )
     data = tree.load_vars("meet", "prod", "meet")
@@ -87,7 +89,7 @@ def seed_drive_unit(
     seed_creds(repo)
     manifest.save_manifest(
         StCliManifest(
-            "0.0.19",
+            "0.9.0",
             "0.0.19",
             [UnitState("drive", "prod", c, "managed") for c in components],
         )
@@ -123,7 +125,9 @@ def seed_livekit_provider(repo: Path) -> None:
     seed_creds(repo)
     manifest.save_manifest(
         StCliManifest(
-            "0.0.20", "0.0.20", [UnitState("meet", "prod", "livekit", "managed")]
+            "0.9.0",
+            "0.0.20",
+            [UnitState("meet", "prod", "livekit", "managed")],
         )
     )
     data = tree.load_vars("meet", "prod", "livekit")
@@ -156,7 +160,9 @@ def seed_docs_yprovider_unit(repo: Path) -> None:
     seed_creds(repo)
     manifest.save_manifest(
         StCliManifest(
-            "0.0.20", "0.0.20", [UnitState("docs", "prod", "yprovider", "managed")]
+            "0.9.0",
+            "0.0.20",
+            [UnitState("docs", "prod", "yprovider", "managed")],
         )
     )
     data = tree.load_vars("docs", "prod", "yprovider")
@@ -224,7 +230,7 @@ def seed_hashi_livekit_provider(repo: Path) -> None:
     """
     manifest.save_manifest(
         StCliManifest(
-            "0.0.20",
+            "0.9.0",
             "0.0.20",
             [UnitState("meet", "prod", "livekit", "managed")],
             [SecretConfig("meet", "prod", "hashi_vault")],
@@ -234,11 +240,10 @@ def seed_hashi_livekit_provider(repo: Path) -> None:
     data["st_meet_livekit_domain"] = "livekit.example.org"
     data["st_meet_livekit_turn_domain"] = "turn.example.org"
     data["st_meet_livekit_api_key"] = (
-        "{{ lookup('community.hashi_vault.hashi_vault', "
-        "'kv/data/meet:LIVEKIT_API_KEY') }}"
+        "{{ lookup('suitenumerique.st.hashi_vault', 'kv/data/meet:LIVEKIT_API_KEY') }}"
     )
     data["st_meet_livekit_api_secret"] = (
-        "{{ lookup('community.hashi_vault.hashi_vault', "
+        "{{ lookup('suitenumerique.st.hashi_vault', "
         "'kv/data/meet:LIVEKIT_API_SECRET') }}"
     )
     data["st_meet_livekit_valkey_enabled"] = True

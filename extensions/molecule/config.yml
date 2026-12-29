@@ -1,6 +1,8 @@
 ---
+# The collection has no dependencies, and no deployment must contact galaxy.ansible.com.
 dependency:
   name: galaxy
+  enabled: false
 
 driver:
   name: molecule-lima

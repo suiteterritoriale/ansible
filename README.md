@@ -88,8 +88,8 @@ stdout_callback = suitenumerique.st.compact
 result_format = yaml
 ```
 
-The plugin file is licensed GPL-3.0-or-later (required for code that subclasses
-ansible-core), while the rest of the collection is MIT.
+The files in `plugins/` are licensed GPL-3.0-or-later (required for code that
+uses ansible-core), while the rest of the collection is MIT.
 
 ## License
 

@@ -19,7 +19,7 @@ class RunnerError(StCliError):
 def ansible_bin(name: str) -> str:
     """Resolve an ansible executable (ansible-playbook/-galaxy/-vault).
 
-    Prefers the copy next to st-cli's own interpreter (it also has hvac) over
+    Prefers the copy next to st-cli's own interpreter over
     PATH. Raises `StCliError` if neither exists.
     """
     candidate = Path(sys.executable).parent / name
@@ -59,6 +59,8 @@ def galaxy_install() -> None:
             "-p",
             str(paths.collections_dir()),
             "--force",
+            # An old branch or commit can declare Galaxy dependencies: never fetch them.
+            "--no-deps",
         ]
     )
     if rc != 0:

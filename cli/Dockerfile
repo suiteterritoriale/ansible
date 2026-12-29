@@ -11,7 +11,7 @@ COPY . /src
 RUN <<EOR
 set -eu
 
-# Install st-cli with the `full` extra (ansible-core + hvac)
+# Install st-cli with the `full` extra (ansible-core)
 # musllinux wheels mean no compiler is needed.
 pip install --no-cache-dir '/src[full]' && rm -rf /src
 

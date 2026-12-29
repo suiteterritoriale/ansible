@@ -13,7 +13,7 @@ import pytest
 from helpers import seed_creds, seed_drive_unit
 
 from st_cli.cmd import remote
-from st_cli.core import generate, manifest, runner, tree
+from st_cli.core import generate, manifest, paths, runner, tree
 from st_cli.core.errors import StCliError
 from st_cli.core.models import StCliManifest, UnitState
 
@@ -23,7 +23,7 @@ def _drive_core(repo, hosts=("10.0.0.1",)):
     tree.write_hosts("drive", "prod", "drive", "drive", list(hosts))
     manifest.save_manifest(
         StCliManifest(
-            "0.0.19", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
         )
     )
 
@@ -344,7 +344,7 @@ def test_logs_host_selection(repo, monkeypatch):
     tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1", "10.0.0.2"])
     manifest.save_manifest(
         StCliManifest(
-            "0.0.19", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
         )
     )
 
@@ -386,7 +386,7 @@ def test_reset_host_selection(repo, monkeypatch):
     tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1", "10.0.0.2"])
     manifest.save_manifest(
         StCliManifest(
-            "0.0.19", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
         )
     )
 
@@ -419,7 +419,7 @@ def test_reset_redeploys_only_the_selected_host(repo, monkeypatch):
     tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1", "10.0.0.2"])
     manifest.save_manifest(
         StCliManifest(
-            "0.0.19", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
         )
     )
 
@@ -432,6 +432,111 @@ def test_reset_redeploys_only_the_selected_host(repo, monkeypatch):
     remote.reset("drive", "prod", "drive", assume_yes=True, host="drive2")
 
     assert play_calls[0]["limit"] == "drive2"
+
+
+def test_reset_refuses_the_old_lookup_before_the_teardown(repo, monkeypatch):
+    """`reset` refuses a tree with the community.hashi_vault lookup, and never
+    tears down the unit."""
+    seed_creds(repo)
+    tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1"])
+    manifest.save_manifest(
+        StCliManifest(
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+        )
+    )
+    paths.vars_path("drive", "prod", "drive").write_text(
+        "a: \"{{ lookup('community.hashi_vault.hashi_vault', 'kv/data/d:a') }}\"\n"
+    )
+    ssh_calls: list = []
+    monkeypatch.setattr(remote, "_ssh", lambda *a, **k: ssh_calls.append(a) or 0)
+
+    with pytest.raises(StCliError, match="st-cli upgrade"):
+        remote.reset("drive", "prod", "drive", assume_yes=True)
+
+    assert ssh_calls == []
+
+
+def test_reset_refuses_an_old_collection_before_the_teardown(repo, monkeypatch):
+    seed_creds(repo)
+    tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1"])
+    manifest.save_manifest(
+        StCliManifest(
+            "0.8.2", "0.8.2", [UnitState("drive", "prod", "drive", "managed")]
+        )
+    )
+    ssh_calls: list = []
+    monkeypatch.setattr(remote, "_ssh", lambda *a, **k: ssh_calls.append(a) or 0)
+
+    with pytest.raises(StCliError, match="st-cli upgrade"):
+        remote.reset("drive", "prod", "drive", assume_yes=True)
+
+    assert ssh_calls == []
+
+
+def _reset_unit(monkeypatch) -> list[str]:
+    """A drive unit whose reset steps only record their names."""
+    seed_creds(repo=paths.repo_root())
+    tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1"])
+    manifest.save_manifest(
+        StCliManifest(
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+        )
+    )
+    steps: list[str] = []
+    for owner, name in (
+        (remote.sshuser, "ensure_ssh_user"),
+        (generate, "generate_all"),
+        (runner, "galaxy_install"),
+        (remote, "_ssh"),
+        (runner, "play"),
+    ):
+        monkeypatch.setattr(owner, name, lambda *a, _n=name, **k: steps.append(_n) or 0)
+    return steps
+
+
+def test_reset_installs_the_collection_before_the_teardown(repo, monkeypatch):
+    steps = _reset_unit(monkeypatch)
+
+    remote.reset("drive", "prod", "drive", assume_yes=True)
+
+    assert steps == [
+        "ensure_ssh_user",
+        "generate_all",
+        "galaxy_install",
+        "_ssh",
+        "play",
+    ]
+
+
+def test_reset_keeps_the_unit_when_the_install_fails(repo, monkeypatch):
+    steps = _reset_unit(monkeypatch)
+
+    def fail():
+        raise runner.RunnerError("ansible-galaxy collection install failed.")
+
+    monkeypatch.setattr(runner, "galaxy_install", fail)
+
+    with pytest.raises(StCliError, match="install failed"):
+        remote.reset("drive", "prod", "drive", assume_yes=True)
+
+    assert "_ssh" not in steps
+
+
+def test_reset_warns_about_a_setting_before_the_confirmation(repo, monkeypatch):
+    steps = _reset_unit(monkeypatch)
+    paths.vars_path("drive", "prod", "drive").write_text(
+        "ansible_hashi_vault_auth_method: approle\n"
+    )
+    monkeypatch.setattr(remote.ui, "warn", lambda message: steps.append(message))
+    monkeypatch.setattr(
+        remote, "_require_tty_confirm", lambda *a, **k: steps.append("confirm")
+    )
+
+    assert remote.reset("drive", "prod", "drive") == 1
+
+    assert "drive/prod/drive/vars.yml" in steps[0]
+    assert "auth_method is not token" in steps[0]
+    assert steps[1:] == ["confirm"]
 
 
 # ------------------------------------------------------------------- restart (ssh loop)
@@ -676,7 +781,7 @@ def test_ps_header_is_compact(repo, monkeypatch, capfd):
     seed_creds(repo)
     manifest.save_manifest(
         StCliManifest(
-            "0.0.19", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
         )
     )
     tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1"])
@@ -687,3 +792,21 @@ def test_ps_header_is_compact(repo, monkeypatch, capfd):
     assert "drive on 10.0.0.1" in out  # compact, host = ansible_host ip
     assert "podman ps -a for" not in out  # the old verbose header is gone
     assert "(user drive)" not in out
+
+
+def test_reset_refuses_a_missing_local_source_before_the_teardown(repo, monkeypatch):
+    seed_creds(repo)
+    tree.write_hosts("drive", "prod", "drive", "drive", ["10.0.0.1"])
+    manifest.save_manifest(
+        StCliManifest(
+            "0.9.0", "0.0.19", [UnitState("drive", "prod", "drive", "managed")]
+        )
+    )
+    monkeypatch.setenv("ST_CLI_COLLECTION_SOURCE", str(repo / "missing"))
+    ssh_calls: list = []
+    monkeypatch.setattr(remote, "_ssh", lambda *a, **k: ssh_calls.append(a) or 0)
+
+    with pytest.raises(StCliError, match="path not found"):
+        remote.reset("drive", "prod", "drive", assume_yes=True)
+
+    assert ssh_calls == []

@@ -24,6 +24,14 @@ You can use the Makefile to start the sanity tests, which uses `ansible-test` (b
 make test.sanity
 ```
 
+The unit tests of the plugins are in `tests/unit/`. Run them with `ansible-test` too:
+
+```bash
+make test.units
+```
+
+The collection has no dependencies, and a deployment must not contact `galaxy.ansible.com`. Do not add a collection to `dependencies` in `galaxy.yml`. Write the module or the plugin in `plugins/` instead.
+
 For more information about sanity tests, unit tests and integration tests, see [Testing Collections](https://docs.ansible.com/ansible/latest/dev_guide/developing_collections_testing.html#testing-collections).
 
 ## Molecule Tests
@@ -137,11 +145,12 @@ The **tag is the actual release**: the git tag is what `st-cli`'s generated
 check follows the highest semver tag on this repo, and pushing the tag triggers
 the "CLI - Docker" workflow, which builds and pushes
 `ghcr.io/suiteterritoriale/st-cli:<version>` (plus `:latest`). A pushed release
-commit without its tag is not installable.
+commit without its tag is not installable. Never move a release tag: deployments
+install the collection by its tag.
 
 ## Dependency updates (Renovate)
 
-Third-party versions are kept up to date by [Renovate](https://docs.renovatebot.com/) (configured in `renovate.json5`). It watches the container image tags and the restic release (annotated with `# renovate:` comments in each role's `meta/argument_specs.yml`), the Ansible collection dependencies in `galaxy.yml`, the `st-cli` / `molecule-lima` Python dependencies in the `pyproject.toml` files, and the base image in `cli/Dockerfile`. Every update is held for a **3-day minimum release age** before it is proposed (security fixes with advisory data are exempt); nothing is auto-merged.
+Third-party versions are kept up to date by [Renovate](https://docs.renovatebot.com/) (configured in `renovate.json5`). It watches the container image tags and the restic release (annotated with `# renovate:` comments in each role's `meta/argument_specs.yml`), the `st-cli` / `molecule-lima` Python dependencies in the `pyproject.toml` files, and the base image in `cli/Dockerfile`. Every update is held for a **3-day minimum release age** before it is proposed (security fixes with advisory data are exempt); nothing is auto-merged.
 
 Renovate only edits the **source of truth** — never the generated `roles/*/defaults/main.yml`. Its pull requests are therefore an *inbox*: you don't merge them directly, you integrate them onto your own branch, which regenerates the defaults and adds the changelog fragment. Branch off `main`, then :
 

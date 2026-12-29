@@ -94,9 +94,37 @@
 
 - name: "Allow unprivileged ports binding."
   when: st_podman_unprivileged_port_start is defined
-  ansible.posix.sysctl:
-    name: "net.ipv4.ip_unprivileged_port_start"
-    value: "{{ st_podman_unprivileged_port_start }}"
-    sysctl_set: true
-    sysctl_file: "/etc/sysctl.d/99-podman.conf"
-    state: present
+  block:
+    # The absolute path works when /usr/sbin is not in PATH.
+    - name: "Read the live first unprivileged port."
+      ansible.builtin.command:
+        argv: [/usr/sbin/sysctl, -n, net.ipv4.ip_unprivileged_port_start]
+      register: st_podman_unprivileged_port_live
+      changed_when: false
+      check_mode: false
+
+    # The command module skips a command in check mode and reports no change.
+    - name: "Report the live first unprivileged port to correct."
+      when:
+        - ansible_check_mode
+        - st_podman_unprivileged_port_live.stdout | trim != st_podman_unprivileged_port_start | string
+      ansible.builtin.debug:
+        msg: "The live value {{ st_podman_unprivileged_port_live.stdout | trim }} will change to {{ st_podman_unprivileged_port_start }}."
+      changed_when: true
+
+    - name: "Set the live first unprivileged port."
+      when: st_podman_unprivileged_port_live.stdout | trim != st_podman_unprivileged_port_start | string
+      ansible.builtin.command:
+        argv: [/usr/sbin/sysctl, -w, "net.ipv4.ip_unprivileged_port_start={{ st_podman_unprivileged_port_start }}"]
+      changed_when: true
+
+    # This task comes after the live change, to not persist a value that the kernel refuses.
+    - name: "Persist the first unprivileged port."
+      ansible.builtin.lineinfile:
+        path: "/etc/sysctl.d/99-podman.conf"
+        regexp: '^\s*net\.ipv4\.ip_unprivileged_port_start\s*='
+        line: "net.ipv4.ip_unprivileged_port_start={{ st_podman_unprivileged_port_start }}"
+        create: true
+        owner: root
+        group: root
+        mode: "0644"

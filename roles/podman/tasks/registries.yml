@@ -6,7 +6,7 @@
   become_flags: "-i"
   when: st_podman_registries is defined and st_podman_registries | length > 0
   no_log: true
-  containers.podman.podman_login:
+  suitenumerique.st.podman_login:
     username: "{{ item.username }}"
     secret: "{{ item.secret | default(omit) }}"
     password: "{{ item.password | default(omit) }}"

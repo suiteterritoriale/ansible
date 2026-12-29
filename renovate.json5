@@ -27,12 +27,6 @@
       matchManagers: ["pep621", "poetry"],
       rangeStrategy: "pin",
     },
-    // certifi is a security floor in the cli extras, not a pin: raise it, keep `>=`.
-    {
-      matchManagers: ["pep621", "poetry"],
-      matchPackageNames: ["certifi"],
-      rangeStrategy: "bump",
-    },
     // Hold the cli image on Python 3.14: ansible breaks on 3.15.
     {
       matchDatasources: ["docker"],
@@ -86,8 +80,7 @@
   // the `default:` there with a `# renovate:` comment so Renovate can manage
   // it without parsing the generated files; `make renovate` then regenerates
   // the defaults via `make docs`.
-  // (galaxy.yml's `dependencies:` map is picked up natively by the built-in
-  // ansible-galaxy manager, so it needs no custom manager here.)
+  // galaxy.yml has no dependencies: the collection must not need galaxy.ansible.com.
   customManagers: [
     {
       customType: "regex",

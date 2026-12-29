@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from helpers import call_order_spy, seed_creds, seed_drive_unit, seed_meet_unit
+from helpers import (
+    call_order_spy,
+    seed_creds,
+    seed_drive_unit,
+    seed_meet_unit,
+)
 from typer.testing import CliRunner
 
 import st_cli
@@ -102,6 +107,49 @@ def test_deploy_blocks_when_cli_older_than_pin(repo, mocker, monkeypatch):
     ensure_ssh_user.assert_not_called()
     galaxy_spy.assert_not_called()
     generate_spy.assert_not_called()
+
+
+def test_deploy_blocks_on_the_old_lookup_name(repo, mocker):
+    """A vars file with the community.hashi_vault lookup blocks before any ssh or
+    network side effect, and the message gives the command to run."""
+    seed_meet_unit(repo)
+    data = tree.load_vars("meet", "prod", "meet")
+    data["st_meet_backend_env"] = (
+        "A={{ lookup('community.hashi_vault.hashi_vault', 'kv/data/meet:a') }}\n"
+    )
+    tree.save_vars("meet", "prod", "meet", data)
+    generate_spy = mocker.patch.object(generate, "generate_all")
+    ensure_ssh_user = mocker.patch.object(sshuser, "ensure_ssh_user")
+    play = mocker.patch.object(runner, "play", return_value=0)
+
+    result = CliRunner().invoke(main_mod.app, ["deploy", "meet", "prod"])
+    output = " ".join(result.output.split())
+
+    assert result.exit_code == 1
+    assert "meet/prod/meet/vars.yml" in output
+    assert "st-cli upgrade" in output
+    ensure_ssh_user.assert_not_called()
+    generate_spy.assert_not_called()
+    play.assert_not_called()
+
+
+def test_deploy_blocks_on_a_collection_that_declares_dependencies(repo, mocker):
+    """A pin below 0.9.0 blocks before any ssh or network side effect."""
+    seed_meet_unit(repo)
+    m = manifest.load_manifest()
+    m.collection_version = "0.8.2"
+    manifest.save_manifest(m)
+    ensure_ssh_user = mocker.patch.object(sshuser, "ensure_ssh_user")
+    play = mocker.patch.object(runner, "play", return_value=0)
+
+    result = CliRunner().invoke(main_mod.app, ["deploy", "meet", "prod"])
+    output = " ".join(result.output.split())
+
+    assert result.exit_code == 1
+    assert "pins collection 0.8.2" in output
+    assert "st-cli upgrade" in output
+    ensure_ssh_user.assert_not_called()
+    play.assert_not_called()
 
 
 def test_deploy_aborts_when_rebootstrap_pending(repo, mocker, monkeypatch):
@@ -332,7 +380,7 @@ def test_deploy_baseline_synthetic_flag_warns_and_runs(repo, mocker, monkeypatch
     seed_creds(repo)
     manifest.save_manifest(
         StCliManifest(
-            "0.1.0",
+            "0.9.0",
             "0.1.0",
             [UnitState("meet", "prod", "meet", "managed", "0.1.0")],
         )
@@ -365,7 +413,7 @@ def test_deploy_baseline_synthetic_flag_blocks_after_crashed_upgrade(
     seed_creds(repo)
     manifest.save_manifest(
         StCliManifest(
-            "0.2.0",
+            "0.9.0",
             "0.2.0",
             [UnitState("meet", "prod", "meet", "managed", "0.1.0")],
         )

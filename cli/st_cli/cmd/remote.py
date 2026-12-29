@@ -18,7 +18,17 @@ from dataclasses import dataclass
 
 import questionary
 
-from ..core import appmeta, manifest, runner, sshuser, tree, ui
+from ..core import (
+    appmeta,
+    legacylookup,
+    manifest,
+    paths,
+    pin,
+    runner,
+    sshuser,
+    tree,
+    ui,
+)
 from ..core.errors import StCliError
 
 
@@ -387,6 +397,14 @@ def reset(
 ) -> int:
     """Destructive: stop, down -v, rm the app dir, then redeploy a unit."""
     t = resolve_target(app, env, component, host=host, pick=True)
+    # Before the teardown: the redeploy would fail on these gates.
+    pin.require_installable(manifest.load_manifest())
+    legacylookup.require_migrated(app, env)
+    for path, reason in legacylookup.unsupported_options([(app, env)]):
+        ui.warn(
+            f"Check {path.relative_to(paths.repo_root())}, the new lookup can "
+            f"refuse a setting: {reason}."
+        )
     if not assume_yes:
         proceed = _require_tty_confirm(
             f"Refusing to reset {t.app_name} non-interactively; pass -y/--yes.",
@@ -401,6 +419,14 @@ def reset(
         if not proceed:
             return 1
 
+    from ..core import generate
+
+    # ansible.cfg records the ssh user, so resolve it before generate.
+    sshuser.ensure_ssh_user([t.host])
+    # A collection that cannot be installed must fail before the teardown.
+    generate.generate_all(app, env)
+    runner.galaxy_install()
+
     q = shlex.quote
     teardown = (
         f"systemctl --user stop {q(t.app_name)} || true; "
@@ -413,9 +439,5 @@ def reset(
     if rc != 0:
         raise StCliError(f"Teardown failed (rc={rc}); not redeploying.")
 
-    from ..core import generate
-
     ui.info(f"Redeploying {app}/{env}/{component} …")
-    generate.generate_all(app, env)
-    runner.galaxy_install()
     return runner.play(app, env, component, limit=t.alias)

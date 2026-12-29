@@ -81,7 +81,7 @@ def vars_header(app: str, meta, comp, backend: SecretBackend | None = None) -> s
     if backend is not None and backend.kind == BACKEND_HASHI_VAULT:
         # literal (non-f) line so the Jinja braces survive verbatim:
         secrets_line = (
-            " Secrets are referenced as {{ lookup('community.hashi_vault.hashi_vault',"
+            " Secrets are referenced as {{ lookup('suitenumerique.st.hashi_vault',"
             " ...) }} and stored in OpenBao (no vault.yml)."
         )
     else:

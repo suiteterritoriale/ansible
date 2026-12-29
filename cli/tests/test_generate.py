@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from helpers import seed_creds, seed_drive_unit, seed_meet_unit
+from helpers import (
+    seed_creds,
+    seed_drive_unit,
+    seed_meet_unit,
+)
 from ruamel.yaml.scalarstring import LiteralScalarString
 
 from st_cli.core import generate, manifest, paths, tree
@@ -35,7 +39,7 @@ def test_generate_two_phase_playbook_and_vault_in_vars_files(repo):
     # without a collection_source override, the git tag pin is rendered
     req = (repo / ".st-cli/galaxy-requirements.yml").read_text()
     assert "type: git" in req
-    assert "0.0.19" in req
+    assert 'version: "0.9.0"' in req
 
 
 def test_reuse_unit_deploys(repo):
@@ -235,9 +239,9 @@ def test_generate_ok_without_local_file_omits_remote_user(repo, monkeypatch):
     assert "remote_user" not in cfg
 
 
-def test_generate_hashi_vault_backend_emits_collection_and_drops_vault_pw(repo):
-    """In hashi_vault mode: galaxy-requirements.yml adds community.hashi_vault and
-    ansible.cfg omits vault_password_file."""
+def test_generate_hashi_vault_backend_installs_only_the_collection(repo):
+    """In hashi_vault mode: galaxy-requirements.yml lists only the collection,
+    which ships the lookup, and ansible.cfg omits vault_password_file."""
     seed_creds(repo)
     manifest.save_manifest(
         StCliManifest(
@@ -249,14 +253,16 @@ def test_generate_hashi_vault_backend_emits_collection_and_drops_vault_pw(repo):
     )
     data = tree.load_vars("meet", "prod", "meet")
     data["st_meet_backend_env"] = LiteralScalarString(
-        "DJANGO_SECRET_KEY={{ lookup('community.hashi_vault.hashi_vault', 'kv/data/meet:django') }}\n"
+        "DJANGO_SECRET_KEY={{ lookup('suitenumerique.st.hashi_vault', 'kv/data/meet:django') }}\n"
     )
     tree.save_vars("meet", "prod", "meet", data)
     tree.write_hosts("meet", "prod", "meet", "meet", ["10.0.0.5"])
 
     generate.generate_all("meet", "prod")
-    req = (repo / ".st-cli/galaxy-requirements.yml").read_text()
-    assert "community.hashi_vault" in req
+    req = tree.yaml_safe().load((repo / ".st-cli/galaxy-requirements.yml").read_text())
+    assert [c["name"] for c in req["collections"]] == [
+        "https://github.com/suiteterritoriale/ansible.git"
+    ]
     cfg = (repo / ".st-cli/ansible.cfg").read_text()
     assert "vault_password_file" not in cfg
 
@@ -267,8 +273,6 @@ def test_generate_ansible_vault_backend_keeps_vault_password_file(repo):
     generate.generate_all("meet", "prod")
     cfg = (repo / ".st-cli/ansible.cfg").read_text()
     assert "vault_password_file" in cfg
-    req = (repo / ".st-cli/galaxy-requirements.yml").read_text()
-    assert "community.hashi_vault" not in req
 
 
 def test_generate_workers_reuses_core_files(repo):

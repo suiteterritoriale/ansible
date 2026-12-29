@@ -43,22 +43,21 @@ st-cli --help
 
 ## Running via `pipx`
 
-`st-cli` ships three optional extras:
+`st-cli` ships two optional extras:
 
 | Extra | Adds | When to use |
 |-------|------|-------------|
 | `[ansible]` | the pinned `ansible-core` | You want ansible bundled in the same venv as st-cli. |
-| `[hashivault]` | the pinned `hvac` and a `certifi` floor | You use the `hashi_vault` (OpenBao) secret backend. |
-| `[full]` | the pinned `ansible-core`, `hvac` and a `certifi` floor | Self-contained one-command install (recommended). |
+| `[full]` | the pinned `ansible-core` | Self-contained one-command install (recommended). |
 
+The `hashi_vault` (OpenBao) secret backend needs no extra: the collection ships
+its own lookup.
 
 ### Self-contained (`[full]`)
 
-One command installs st-cli together with ansible-core and hvac in the same
-isolated venv. `st-cli` then resolves `ansible-playbook`, `ansible-galaxy` and
-`ansible-vault` next to its own interpreter. The bundled ansible-core becomes
-authoritative and runs under the same Python that has `hvac`. This fixes the
-split-interpreter problem with `community.hashi_vault`:
+One command installs st-cli together with ansible-core in the same isolated
+venv. `st-cli` then resolves `ansible-playbook`, `ansible-galaxy` and
+`ansible-vault` next to its own interpreter:
 
 ```bash
 pipx install "st-cli[full] @ git+https://github.com/suiteterritoriale/ansible.git#subdirectory=cli"
@@ -72,7 +71,7 @@ Pin a specific release by adding a git ref before the `#`:
 pipx install "st-cli[full] @ git+https://github.com/suiteterritoriale/ansible.git@<tag>#subdirectory=cli"
 ```
 
-Replace `<tag>` with the release you want, for example `0.3.1`.
+Replace `<tag>` with the release you want, for example `0.8.2`.
 
 ## SSH configuration (the `ssh/` directory)
 
@@ -115,8 +114,36 @@ choice in `.st-cli.yml`, and the choice applies to every component of that stack
   `vault.yml`. The plaintext env blob carries `{{ vault_<key> }}` refs.
 - hashi_vault (OpenBao / HashiCorp Vault KV-v2): st-cli writes no `vault.yml`.
   Instead, each secret in the env blob is a
-  `{{ lookup('community.hashi_vault.hashi_vault', '<term>') }}` ref that Ansible
+  `{{ lookup('suitenumerique.st.hashi_vault', '<term>') }}` ref that Ansible
   resolves from OpenBao at deploy time.
+
+  The lookup is part of the collection. It needs no Python library and no other
+  collection. It supports only the `token` auth method.
+
+  An Ansible variable wins over an environment variable. An
+  `ANSIBLE_HASHI_VAULT_*` variable wins over the `VAULT_*` variable.
+
+  | Setting | Sources, highest priority first |
+  |---------|---------------------------------|
+  | Server URL | `ansible_hashi_vault_addr`, `ansible_hashi_vault_url`, `ANSIBLE_HASHI_VAULT_ADDR`, `VAULT_ADDR` |
+  | Token | `ansible_hashi_vault_token`, `ANSIBLE_HASHI_VAULT_TOKEN`, `VAULT_TOKEN`, the token file |
+  | Namespace | `ansible_hashi_vault_namespace`, `ANSIBLE_HASHI_VAULT_NAMESPACE`, `VAULT_NAMESPACE` |
+  | CA bundle | `ansible_hashi_vault_ca_cert`, `ANSIBLE_HASHI_VAULT_CA_CERT`, `VAULT_CACERT` |
+
+  The token file is `~/.vault-token`, which `bao login` writes.
+  `ansible_hashi_vault_token_path` and `ansible_hashi_vault_token_file` change
+  it.
+
+  The lookup verifies the server certificate with the CA store of the operating
+  system, not with `certifi`. A host that runs `st-cli` with `pipx` must have
+  up-to-date CA certificates. The lookup does not support `VAULT_SKIP_VERIFY` or
+  `REQUESTS_CA_BUNDLE`. To disable the verification, set
+  `ansible_hashi_vault_validate_certs`. To use a private CA, set
+  `ansible_hashi_vault_ca_cert` or `VAULT_CACERT`.
+
+  Before 0.9.0, the ref used the `community.hashi_vault.hashi_vault` lookup.
+  `st-cli upgrade` replaces this name in the committed files. `st-cli deploy`
+  refuses a tree that still contains it.
 
   To set up a secret lookup, use the `@openbao` or `@vault` markers:
 
@@ -134,9 +161,9 @@ Every command prints a short warning when your installed CLI and your
 `.st-cli.yml` pin drift apart, or when a newer upstream release exists. You do
 not have to check by hand:
 
-- installed CLI == pin, and a newer release exists upstream: pull the new
-  image, or run `pipx upgrade st-cli`. The next command then shows the
-  `st-cli upgrade` hint below, once the pull makes the CLI newer than the pin.
+- installed CLI == pin, and a newer release exists upstream: update the CLI
+  (step 1). The next command then shows the `st-cli upgrade` hint below, because
+  the CLI is newer than the pin.
 - installed CLI < pin: someone else already ran `st-cli upgrade` and committed
   the newer pin. Pull the new image first.
 - installed CLI > pin: you pulled the new image but did not run `st-cli
@@ -153,14 +180,17 @@ podman pull ghcr.io/suiteterritoriale/st-cli:latest
 # or docker pull ghcr.io/suiteterritoriale/st-cli:latest
 ```
 
-Using pipx:
+Using pipx, install the new release over the old one:
 
 ```bash
-pipx upgrade st-cli
+pipx install --force "st-cli[full] @ git+https://github.com/suiteterritoriale/ansible.git@<tag>#subdirectory=cli"
 ```
 
+Replace `<tag>` with the latest release. `pipx upgrade st-cli` keeps the git ref
+of the first install. Thus it does not move an install that names a tag.
+
 `st-cli upgrade` does not update the CLI itself. When a newer release is
-available, it warns you with the exact command above and stops. It never
+available, it prints an update command and stops. It never
 replays your questionnaire with an old version's templates. It also refuses to
 run when your installed CLI is older than the `.st-cli.yml` pin: another
 operator already ran `st-cli upgrade` and committed the newer pin. Pull the new
@@ -173,23 +203,31 @@ non-zero status, so a script or CI job can detect them.
 st-cli upgrade
 ```
 
-This does three things:
+This does four things:
 
-1. Realigns the `.st-cli.yml` version pin to the CLI you just installed.
-2. Replays every unit a release flagged as needing attention, pre-filled from
+1. Realigns the `.st-cli.yml` version pin to the CLI you just installed. When
+   the pin changes, it also cleans the trashable `.st-cli/` scaffolding.
+2. Replaces the `community.hashi_vault` lookup name in the committed files.
+3. Replays every unit a release flagged as needing attention, pre-filled from
    your current config, silently. An already-known answer stays without a
    prompt. Only a genuinely new required question stops to ask. st-cli answers
    a new optional question blank. If a flag declares a new optional component,
    for example a new `livekit` sidecar, the replay also offers to bootstrap it
    once. Declining leaves it alone, and the offer stays quiet afterwards.
-3. Cleans the trashable `.st-cli/` scaffolding, but only when the pin actually
-   changed.
+4. Lists the files that you must change by hand: a file that it cannot rewrite,
+   or a setting that the new lookup refuses.
+
+Then review the changes with `git diff`, and commit them.
+
+When a file remains to change by hand, or a replay fails, `st-cli upgrade` does
+not print "upgrade complete". It prints a warning with the cause. Fix the cause
+before you deploy. The exit status stays zero in these two cases.
 
 A flag can also carry `warnings`: manual steps the replay cannot do, for
 example a value that must change format. `st-cli upgrade` prints every such
 warning between your current stamp and the newest flag, not only the newest
-one. It prints them in a final "Manual steps for this upgrade:" block, one line
-per app/env, before the "upgrade complete" line.
+one. It prints them in a "Manual steps for this upgrade:" block near the end,
+one line per app/env.
 
 A crashed `st-cli upgrade` is safe to re-run. The pin is already aligned. Every
 unit already replayed is skipped. Each replay is idempotent: it writes the same
@@ -200,6 +238,22 @@ cannot reconstruct from the committed tree, it still stops and asks, the same
 as a normal rebootstrap would. A flag can also mark itself `full_replay: true`.
 This forces the full pre-filled questionnaire instead of the quiet replay, for
 changes too broad for a silent pass.
+
+### Using a branch or a commit
+
+To test a change before its release, set `versions.collection` in `.st-cli.yml`
+to the name of a branch, or to a commit SHA:
+
+```yaml
+versions:
+  collection: my-branch
+```
+
+`st-cli deploy` then installs the collection from that branch or commit. This
+content is not a fixed release: a branch changes with each push. `st-cli
+upgrade` replaces the value with the release version of your CLI.
+
+### Deploy the new tags
 
 We maintain the tags for all tools in the default values of the collection
 variable. At this point, an upgrade of the actual LST applications is just a
@@ -221,13 +275,25 @@ st-cli doctor           # e.g. "meet/prod/meet: rebootstrap needed (0.3.0 â€” â€
 st-cli upgrade
 ```
 
-`st-cli deploy` blocks in only two cases, before it touches any server:
+`st-cli deploy` blocks in these cases, before it touches any server:
 
-- your installed CLI is older than the `.st-cli.yml` pin. Pull the new image
-  first, or run `pipx upgrade st-cli`.
+- your installed CLI is older than the `.st-cli.yml` pin. Update the CLI first
+  (step 1).
+- `versions.collection` is a release lower than `0.9.0`. These releases need
+  collections that `st-cli` does not install. Run `st-cli upgrade`, then commit
+  the changes. If `st-cli` is also older than `0.9.0`, name a branch in
+  `versions.collection` or set `ST_CLI_COLLECTION_SOURCE`.
+- a committed file still uses the `community.hashi_vault` lookup. Run `st-cli
+  upgrade`. Change by hand a file that it reports.
 - a pending rebootstrap flag sits at or below the pin. The pin was already
   bumped, but the replay for that unit is missing or crashed. Run `st-cli
   upgrade` to resume it.
+- `ST_CLI_COLLECTION_SOURCE` names a path that does not exist.
+
+`st-cli reset` checks the collection version, the lookup name and this path
+before it removes anything. It also warns about each setting that the new lookup
+can refuse. After you confirm, it generates the files and installs the
+collection. It removes the unit only when these two steps succeed.
 
 Every other pending rebootstrap flag is a warning only. `deploy` continues. Run
 `st-cli upgrade` when you get the chance.

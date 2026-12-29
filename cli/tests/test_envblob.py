@@ -15,13 +15,13 @@ def test_parse_value_contains_equals():
 def test_parse_keeps_jinja_verbatim():
     text = (
         "DJANGO_SECRET_KEY={{ vault_django_secret_key }}\n"
-        "DATABASE_URL={{ lookup('community.hashi_vault.hashi_vault', 'kv/data/db:url') }}\n"
+        "DATABASE_URL={{ lookup('suitenumerique.st.hashi_vault', 'kv/data/db:url') }}\n"
     )
     parsed = envblob.parse(text)
     assert parsed["DJANGO_SECRET_KEY"] == "{{ vault_django_secret_key }}"
     assert (
         parsed["DATABASE_URL"]
-        == "{{ lookup('community.hashi_vault.hashi_vault', 'kv/data/db:url') }}"
+        == "{{ lookup('suitenumerique.st.hashi_vault', 'kv/data/db:url') }}"
     )
 
 

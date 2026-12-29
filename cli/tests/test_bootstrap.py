@@ -1125,7 +1125,7 @@ def test_bootstrap_messages_socks_proxy_hashi_vault_derives_mta_proxies(
     assert "PROXY_EXTERNAL=eth0" in sp_env
     assert "PROXY_INTERNAL_PORT=50405" in sp_env
     assert (
-        "PROXY_USERS={{ lookup('community.hashi_vault.hashi_vault', "
+        "PROXY_USERS={{ lookup('suitenumerique.st.hashi_vault', "
         "'kv/data/messages:proxy_users') }}" in sp_env
     )
 
@@ -1135,7 +1135,7 @@ def test_bootstrap_messages_socks_proxy_hashi_vault_derives_mta_proxies(
     # the same PROXY_USERS lookup term is derived from answers, never re-prompted.
     core_vars = (repo / "messages/prod/messages/vars.yml").read_text()
     assert (
-        "MTA_OUT_DIRECT_PROXIES=socks5s://{{ lookup('community.hashi_vault.hashi_vault', "
+        "MTA_OUT_DIRECT_PROXIES=socks5s://{{ lookup('suitenumerique.st.hashi_vault', "
         "'kv/data/messages:proxy_users') }}@10.0.0.6:50405" in core_vars
     )
 
@@ -1143,7 +1143,7 @@ def test_bootstrap_messages_socks_proxy_hashi_vault_derives_mta_proxies(
     # rspamd_url, and the auth bearer reuses the st_messages_mpa_auth_bearer lookup.
     assert (
         'SPAM_CONFIG={"rspamd_url": "http://10.0.0.8:{{ st_messages_mpa_caddy_port }}", '
-        '"rspamd_auth": "Bearer {{ lookup(\'community.hashi_vault.hashi_vault\', '
+        '"rspamd_auth": "Bearer {{ lookup(\'suitenumerique.st.hashi_vault\', '
         "'kv/data/messages:mpa_auth_bearer') }}\", "
         '"inbound_auth": "rspamd"}' in core_vars
     )
@@ -1948,7 +1948,9 @@ def test_valid_s3_endpoint_requires_a_scheme_on_a_literal():
 
 
 def test_caddy_s3_parts_lookup_endpoint_defers_the_split_to_ansible():
-    endpoint = "https://{{ lookup('community.hashi_vault.hashi_vault', 'kv/data/drive:s3_host') }}"
+    endpoint = (
+        "https://{{ lookup('suitenumerique.st.hashi_vault', 'kv/data/drive:s3_host') }}"
+    )
     protocol, host = bootstrap.caddy_s3_parts(endpoint)
     assert "urlsplit('scheme')" in protocol
     assert "urlsplit('netloc')" in host

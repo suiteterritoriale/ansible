@@ -12,9 +12,7 @@ homepage: https://suiteterritoriale.anct.gouv.fr/
 tags: ["suitenumerique", "suiteterritoriale", "linux"]
 version: 0.8.2
 description: Installe, configure et pilote les composants de La Suite Territoriale sur des systèmes Debian.
-dependencies:
-  ansible.posix: "2.2.2"
-  containers.podman: "1.21.2"
+dependencies: {}
 build_ignore:
   - .gitignore
   - .ansible-lint

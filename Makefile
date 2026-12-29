@@ -13,6 +13,10 @@ lint.cli:
 test.sanity: clean
 	ansible-test sanity -v --exclude LICENSE
 
+.PHONY: test.units
+test.units: clean
+	ansible-test units -v
+
 .PHONY: molecule
 molecule:
 ifdef role
@@ -24,11 +28,11 @@ else
 endif
 
 .PHONY: test
-test: lint test.sanity molecule
+test: lint test.sanity test.units molecule
 
 .PHONY: clean
 clean:
-	rm -rf build/ tests/
+	rm -rf build/ tests/output/
 	find . -name ".ansible" -type d -exec rm -rf {} +
 
 # Document a single role with `make docs role=bla`
