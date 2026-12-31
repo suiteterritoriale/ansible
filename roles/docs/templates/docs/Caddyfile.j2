@@ -50,6 +50,8 @@
 			header Content-Security-Policy "default-src 'none'"
 			reverse_proxy {$CADDY_S3_PROTOCOL}://{$CADDY_S3_HOST} {
 				header_up Host {$CADDY_S3_HOST}
+				# S3 must not receive the session cookie.
+				header_up -Cookie
 			}
 		}
 	}
