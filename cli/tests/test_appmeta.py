@@ -345,7 +345,7 @@ def test_contacts_component_metadata():
 
 def test_conversations_component_metadata():
     """conversations has two components (core + workers), no dependencies, and
-    a backend env_render layer only: no caddy S3 keys, no frontend env."""
+    the backend and caddy env_render layers, no frontend env."""
     meta = appmeta.load_app("conversations")
     assert {c.key for c in meta.components} == {"conversations", "workers"}
     assert meta.dependencies == []
@@ -359,9 +359,11 @@ def test_conversations_component_metadata():
     assert core.deploy_order == 20
 
     spec = meta.env_render_spec("conversations")
-    assert set(spec.keys()) == {"backend"}
+    assert set(spec.keys()) == {"backend", "caddy"}
     assert spec["backend"]["blob_var"] == "st_conversations_backend_env"
     assert spec["backend"]["templates"] == ["conversations.backend.env.j2"]
+    assert spec["caddy"]["blob_var"] == "st_conversations_caddy_env"
+    assert spec["caddy"]["templates"] == ["conversations.caddy.env.j2"]
 
     assert meta.component_vars("conversations")["st_conversations_public_host"] == (
         "{DOMAIN}"

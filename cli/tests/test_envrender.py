@@ -74,6 +74,23 @@ def test_render_drive_caddy_env_s3_values():
     assert "CADDY_YPROVIDER_ENDPOINTS" not in body
 
 
+def test_render_conversations_caddy_env_s3_values():
+    blobs = envrender.render_env(
+        "conversations",
+        "conversations",
+        {
+            "CADDY_S3_PROTOCOL": "https",
+            "CADDY_S3_HOST": "minio.example.org:9000",
+            "CADDY_S3_BUCKET": "conversations-media",
+        },
+    )
+    assert blobs["st_conversations_caddy_env"] == (
+        "CADDY_S3_PROTOCOL=https\n"
+        "CADDY_S3_HOST=minio.example.org:9000\n"
+        "CADDY_S3_BUCKET=conversations-media\n"
+    )
+
+
 def test_render_meet_backend_env_concrete_s3_values():
     blobs = envrender.render_env(
         "meet",

@@ -1137,7 +1137,7 @@ def _ask_core(meta, backend: SecretBackend, answers: dict | None = None) -> dict
         answers["AWS_S3_ENDPOINT_URL"] = endpoint
         answers["AWS_STORAGE_BUCKET_NAME"] = bucket
 
-        if app in ("meet", "docs", "drive"):
+        if app in ("conversations", "meet", "docs", "drive"):
             # The caddy container of the app reads CADDY_S3_* from the caddy_env
             # file: see the caddy env_render layer in apps/<app>.yml.
             protocol, host = caddy_s3_parts(endpoint)

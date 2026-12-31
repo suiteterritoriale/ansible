@@ -33,6 +33,10 @@ components:
         blob_var: st_conversations_backend_env
         templates:
           - conversations.backend.env.j2
+      caddy:
+        blob_var: st_conversations_caddy_env
+        templates:
+          - conversations.caddy.env.j2
   - key: workers
     role: suitenumerique.st.conversations
     user: conversations

@@ -1441,7 +1441,9 @@ def test_ask_core_conversations_forces_db_vars_and_prompts_llm(monkeypatch):
     assert answers["MEDIA_BASE_URL"] == "https://{{ st_conversations_public_host }}"
     assert answers["CELERY_RESULT_BACKEND"] == "{{ vault_redis_url }}"
     assert answers["AI_API_KEY"] == "{{ vault_ai_api_key }}"
-    assert "CADDY_S3_HOST" not in answers
+    assert answers["CADDY_S3_PROTOCOL"] == "https"
+    assert answers["CADDY_S3_HOST"] == "s3.fr-par.scw.cloud"
+    assert answers["CADDY_S3_BUCKET"] == "conversations-media"
 
     rendered = envrender.render_env("conversations", "conversations", answers)
     backend_body = rendered["st_conversations_backend_env"]
@@ -1451,7 +1453,8 @@ def test_ask_core_conversations_forces_db_vars_and_prompts_llm(monkeypatch):
     assert "AI_MODEL=gpt-4o-mini" in backend_body
     assert "AI_API_KEY={{ vault_ai_api_key }}" in backend_body
     assert "CELERY_RESULT_BACKEND={{ vault_redis_url }}" in backend_body
-    assert "st_conversations_caddy_env" not in rendered
+    caddy_body = rendered["st_conversations_caddy_env"]
+    assert "CADDY_S3_HOST=s3.fr-par.scw.cloud" in caddy_body
 
 
 def test_ask_core_contacts_skips_s3_and_smtp(monkeypatch):

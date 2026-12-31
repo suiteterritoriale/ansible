@@ -34,7 +34,7 @@ st_conversations_backend_env: ''
 st_conversations_backend_run_migrations: true
 # Local path to the custom template to use for conversations caddy env file.
 st_conversations_caddy_env_template: conversations/caddy_env.j2
-# Content of the default caddy_env_template, not used if st_conversations_caddy_env_template is defined. Every key is optional: CADDY_ADMIN_IP_ALLOWLIST (space-separated CIDR list of client IPs allowed on the Django admin URL, default allows all) and CADDY_TRUSTED_PROXIES (space-separated CIDR list of proxies whose X-Forwarded-For sets the client IP, default private_ranges).
+# Content of the default caddy_env_template, not used if st_conversations_caddy_env_template is defined. CADDY_S3_PROTOCOL, CADDY_S3_HOST and CADDY_S3_BUCKET are necessary for /media/* (download of the attachments and the generated presentations). The other keys are optional: CADDY_ADMIN_IP_ALLOWLIST (space-separated CIDR list of client IPs allowed on the Django admin URL, default allows all) and CADDY_TRUSTED_PROXIES (space-separated CIDR list of proxies whose X-Forwarded-For sets the client IP, default private_ranges).
 st_conversations_caddy_env: ''
 # Image repository for the conversations caddy reverse-proxy.
 st_conversations_caddy_image: docker.io/caddy

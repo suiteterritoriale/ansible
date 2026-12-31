@@ -406,7 +406,9 @@ def test_conversations_round_trip_byte_identical(repo, monkeypatch):
     assert "AI_BASE_URL=https://api.openai.com/v1" in core_vars_before
     assert "AI_API_KEY={{ vault_ai_api_key }}" in core_vars_before
     assert "CELERY_RESULT_BACKEND={{ vault_redis_url }}" in core_vars_before
-    assert "st_conversations_caddy_env" not in core_vars_before
+    assert "CADDY_S3_PROTOCOL=https" in core_vars_before
+    assert "CADDY_S3_HOST=s3.fr-par.scw.cloud" in core_vars_before
+    assert "CADDY_S3_BUCKET=conversations-media" in core_vars_before
 
     decrypted = vault.decrypt_to_dict(
         paths.vault_path("conversations", "prod", "conversations")
@@ -446,6 +448,48 @@ def test_conversations_round_trip_byte_identical(repo, monkeypatch):
     assert (
         repo / "conversations/prod/conversations/vault.yml"
     ).read_bytes() == core_vault_before
+
+
+@pytest.mark.parametrize(
+    "replay", [bootstrap.ReplayAction.MODIFY, bootstrap.ReplayAction.SILENT]
+)
+def test_conversations_hand_written_caddy_env_survives_replay(
+    repo, monkeypatch, replay
+):
+    """A st_conversations_caddy_env written by hand, without CADDY_S3_*, keeps its
+    lines and receives the S3 keys."""
+    seed_creds(repo)
+    script_questionary(monkeypatch, conversations_first_run_script())
+    bootstrap.bootstrap("conversations", "prod")
+
+    hand_written = (
+        "# restrict the admin\n"
+        "CADDY_TRUSTED_PROXIES=203.0.113.0/24\n"
+        "CADDY_ADMIN_IP_ALLOWLIST=198.51.100.0/24 192.0.2.0/24\n"
+    )
+    data = tree.load_vars("conversations", "prod", "conversations")
+    data["st_conversations_caddy_env"] = LiteralScalarString(hand_written)
+    tree.save_vars("conversations", "prod", "conversations", data)
+
+    def run_replay():
+        if replay is bootstrap.ReplayAction.MODIFY:
+            accept_defaults(monkeypatch)
+        else:
+            script_questionary(monkeypatch, [])
+        bootstrap.bootstrap("conversations", "prod", replay=replay)
+        return (repo / "conversations/prod/conversations/vars.yml").read_text()
+
+    vars_after_first_replay = run_replay()
+
+    data = tree.load_vars("conversations", "prod", "conversations")
+    blob = str(data["st_conversations_caddy_env"])
+    assert blob.startswith(hand_written + "# added by st-cli ")
+    assert blob.splitlines()[-3:] == [
+        "CADDY_S3_PROTOCOL=https",
+        "CADDY_S3_HOST=s3.fr-par.scw.cloud",
+        "CADDY_S3_BUCKET=conversations-media",
+    ]
+    assert run_replay() == vars_after_first_replay
 
 
 def test_messages_round_trip_byte_identical(repo, monkeypatch):

@@ -23,12 +23,13 @@ systemd user unit. All sub-apps are disabled by default and must be explicitly e
 ```text
 conversations-caddy (docker.io/caddy), published on the host
   ├── /api/*, /admin, /admin/*, /static/* → conversations-backend (docker.io/lasuite/conversations-backend)
+  ├── /media/* → S3, forward_auth against conversations-backend
   └── everything else → conversations-frontend (docker.io/lasuite/conversations-frontend, stock SPA nginx-unprivileged conf)
 ```
 
-Caddy owns the host port and dispatches each request to the backend or the frontend. The
-browser never fetches an attachment through Caddy: uploads go to S3 with a presigned URL, and
-the backend hands files to the LLM.
+Caddy owns the host port and dispatches each request to the backend, the frontend, or S3. The
+browser uploads attachments directly to S3 with a presigned URL. The links to the attachments
+and to the generated presentations point to `/media/*` on Caddy.
 
 ## Prerequisites
 
@@ -60,7 +61,7 @@ See [roles/conversations/REFERENCE.md](../../roles/conversations/REFERENCE.md) f
 | `st_conversations_uid` | Unix UID for the conversations user | `1109` |
 | `st_conversations_port` | Host port for the caddy edge | `50900` |
 | `st_conversations_backend_env` | Backend environment content | _(empty)_ |
-| `st_conversations_caddy_env` | Caddy env content: optional `CADDY_ADMIN_IP_ALLOWLIST` / `CADDY_TRUSTED_PROXIES` | _(empty)_ |
+| `st_conversations_caddy_env` | Caddy env content: `CADDY_S3_*` for `/media/*`, plus optional `CADDY_ADMIN_IP_ALLOWLIST` / `CADDY_TRUSTED_PROXIES` | _(empty)_ |
 | `st_conversations_backend_run_migrations` | Run Django migrations on deploy | `true` |
 | `st_conversations_llm_configuration_src` | Local path to an optional LLM catalog JSON | _(unset)_ |
 | `st_conversations_theme_customization_src` | Local path to an optional theme customization JSON | _(unset)_ |
@@ -89,6 +90,9 @@ Example:
 
 ```yaml
 st_conversations_caddy_env: |
+  CADDY_S3_PROTOCOL=https
+  CADDY_S3_HOST=s3.example.com
+  CADDY_S3_BUCKET=conversations-media-storage
   # Load balancer range: trusted proxy only (default: private_ranges).
   CADDY_TRUSTED_PROXIES=203.0.113.0/24
   # Operator network allowed on the Django admin URL (default: allow all).
@@ -106,8 +110,21 @@ Follow these rules:
 - Do not keep the `private_ranges` default when untrusted machines share the private network
   with caddy.
 - Caddy walks `X-Forwarded-For` right to left, so a client cannot set its own client IP.
-- `st-cli bootstrap` does not write `st_conversations_caddy_env`. Add the block to the core
-  `vars.yml` by hand. A Modify or a silent replay keeps it. An Override replay drops it.
+- `st-cli bootstrap` writes the `CADDY_S3_*` lines. Add the `CADDY_ADMIN_IP_ALLOWLIST` and
+  `CADDY_TRUSTED_PROXIES` lines by hand. A Modify or a silent replay keeps them. An Override replay drops them.
+
+## S3 Media Auth
+
+Caddy proxies the requests under `/media/*` to S3. Before that, Caddy sends a `forward_auth`
+subrequest to the backend endpoint `/api/v1.0/chats/media-auth/`. Only a request that the
+backend approves reaches the object storage.
+
+Set `CADDY_S3_PROTOCOL`, `CADDY_S3_HOST`, and `CADDY_S3_BUCKET` in `st_conversations_caddy_env`.
+Use the same S3 endpoint and bucket as the backend. Without these variables, Caddy starts, but
+the downloads fail with a 502 error.
+
+Set `MEDIA_BASE_URL=https://<public host>` in `st_conversations_backend_env`. The backend builds the
+links from this value. `st-cli bootstrap` writes it.
 
 ## Data & Volumes
 
@@ -175,7 +192,7 @@ must be uppercase: `ENABLED`, `DYNAMIC`, or `DISABLED`.
 | Document upload / RAG | `ALBERT_API_URL`, `ALBERT_API_KEY`; periodic jobs: see [Periodic Jobs](#periodic-jobs) | `FEATURE_FLAG_DOCUMENT_UPLOAD=ENABLED` |
 | Web search (Brave) | `BRAVE_API_KEY` | `FEATURE_FLAG_WEB_SEARCH=ENABLED` |
 | Web search (Staan) | `STAAN_API_KEY` | `FEATURE_FLAG_WEB_SEARCH=ENABLED` |
-| Presentation generation (see the warning below) | _(none)_, needs the [workers](02-workers.md) | `FEATURE_FLAG_PRESENTATION_GENERATION=ENABLED` |
+| Presentation generation | `MEDIA_BASE_URL`; needs the [workers](02-workers.md) and [`CADDY_S3_*`](#s3-media-auth) | `FEATURE_FLAG_PRESENTATION_GENERATION=ENABLED` |
 | Edit in Docs | `DOCS_BASE_URL=https://docs.example.org`, `OIDC_STORE_ACCESS_TOKEN=true` | _(none)_ |
 | data.gouv MCP connector | `DATAGOUV_CONNECTOR_URL`, optional `DATAGOUV_CONNECTOR_INIT_TIMEOUT`, `DATAGOUV_CONNECTOR_READ_TIMEOUT` | `FEATURE_FLAG_DATAGOUV_CONNECTOR=ENABLED` |
 
@@ -183,11 +200,6 @@ The `web_search` value of the model entry in the LLM catalog selects the web sea
 `"chat.tools.web_search_brave.web_search_brave_llm_context"` for Brave, or
 `"chat.tools.web_search_staan.web_search_staan"` for Staan. The two data.gouv timeouts are in
 seconds, with defaults `5.0` (init) and `30.0` (read). The value `0` removes the timeout.
-
-> [!WARNING]
-> Since `v0.0.32`, the download link of a presentation is `/media/*` on the public host. The
-> Caddyfile of the role does not serve this path, so the user cannot download the file. Use a custom
-> Caddyfile, or keep this feature disabled.
 
 > [!NOTE]
 > "Edit in Docs" needs `OIDC_STORE_ACCESS_TOKEN=true` in addition to `DOCS_BASE_URL`. The
@@ -297,7 +309,8 @@ st-cli oneoff conversations <env> -- python manage.py deindex_inactive_collectio
 
 `st-cli bootstrap` prompts for the Conversations settings: the domain, the discrete `DB_*`
 database values, `REDIS_URL`, S3 storage, the `AI_BASE_URL` / `AI_MODEL` / `AI_API_KEY` LLM
-provider, the identity provider, optional SMTP, and cadvisor. See
+provider, the identity provider, optional SMTP, and cadvisor. It builds the `CADDY_S3_*` lines
+from the S3 storage values. See
 [00-getting-started/01-st-cli.md](../00-getting-started/01-st-cli.md) for general st-cli usage.
 
 ## Troubleshooting

@@ -33,6 +33,37 @@
 		respond "ok" 200
 	}
 
+	# Object storage: the backend authorizes each media request before S3 serves it. Always an
+	# attachment, so the browser saves the file instead of rendering it.
+	handle /media/* {
+		route {
+			# Before forward_auth, so that a media-auth denial also carries these headers.
+			header {
+				defer
+				Content-Security-Policy "default-src 'none'; sandbox"
+				Content-Disposition attachment
+				X-Content-Type-Options nosniff
+			}
+			forward_auth conversations-backend:8000 {
+				uri /api/v1.0/chats/media-auth/
+				copy_headers Authorization X-Amz-Date X-Amz-Content-Sha256
+				header_up X-Original-URL {http.request.uri}
+				# Without this, the backend redirects the auth subrequest to https (SECURE_SSL_REDIRECT).
+				header_up X-Forwarded-Proto https
+			}
+			uri replace /media/ /{$CADDY_S3_BUCKET}/ 1
+			# The defaults let Caddy start without the CADDY_S3_* variables; only /media/* then fails.
+			reverse_proxy {$CADDY_S3_PROTOCOL:https}://{$CADDY_S3_HOST:127.0.0.1:9} {
+				header_up Host {$CADDY_S3_HOST:127.0.0.1:9}
+				# S3 must not receive the session cookie.
+				header_up -Cookie
+				header_down -Content-Disposition
+				header_down -Content-Security-Policy
+				header_down -X-Content-Type-Options
+			}
+		}
+	}
+
 	# Django admin IP allowlist. CADDY_ADMIN_IP_ALLOWLIST is an optional space-separated
 	# CIDR list from the caddy_env file: unset allows all, empty denies all. A named
 	# matcher keeps this handle before @backend in file order.

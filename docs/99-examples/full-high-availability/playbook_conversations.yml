@@ -41,6 +41,7 @@
           AWS_S3_ACCESS_KEY_ID=conversations
           AWS_S3_SECRET_ACCESS_KEY=changeme
           AWS_STORAGE_BUCKET_NAME=conversations-media-storage
+          MEDIA_BASE_URL=https://conversations.example.com
           AI_BASE_URL=https://api.openai.com/v1
           AI_MODEL=gpt-4o-mini
           AI_API_KEY=changeme
@@ -49,7 +50,11 @@
           # MODEL_HEALTH_POLL_INTERVAL_SECONDS=60
           # DEINDEX_INACTIVE_COLLECTIONS_CRON=0 2 * * *
           # ... check https://github.com/suitenumerique/conversations/blob/main/docs/env.md
+        # The caddy media proxy must target the same S3 endpoint and bucket as the backend.
         st_conversations_caddy_env: |
+          CADDY_S3_PROTOCOL=https
+          CADDY_S3_HOST=s3.example.com
+          CADDY_S3_BUCKET=conversations-media-storage
           # Load balancer range: trusted proxy only (default: private_ranges).
           # CADDY_TRUSTED_PROXIES=203.0.113.0/24
           # Operator network allowed on the Django admin URL (default: allow all).
