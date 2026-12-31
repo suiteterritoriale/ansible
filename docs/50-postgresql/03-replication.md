@@ -221,8 +221,10 @@ By default, an operator fails over the cluster manually (`st_postgresql_repmgr_f
 1. Fence the failed primary. Run `systemctl mask --now postgresql@<version>-main` on it.
    If you cannot reach the host, keep it powered off or isolated from the network.
    The role does no fencing, and a reboot starts PostgreSQL.
-2. On each standby, run `sudo -u postgres psql -p <port> -Atc "select pg_last_wal_receive_lsn()"`.
-   Promote the standby with the highest value, because another choice can lose transactions.
+2. On each standby, run this query with `sudo -u postgres psql -p <port> -Atc "<query>"`:
+   `select greatest(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()) - '0/0'::pg_lsn`.
+   The result is a number of bytes. Promote the standby with the highest value, because another choice can lose
+   transactions.
 3. On the standby that becomes the primary, run `sudo -u postgres repmgr -f /etc/repmgr.conf standby promote`.
    Do not promote a node with `never_primary: true`.
 4. On each other standby, run `sudo -u postgres repmgr -f /etc/repmgr.conf standby follow`.

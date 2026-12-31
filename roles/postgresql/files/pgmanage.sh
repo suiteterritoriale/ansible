@@ -202,9 +202,10 @@ find_primary() {
 
 # Prints the primary's current timeline; a standby must never follow a
 # newer one that a failed promotion left behind in the archive.
+# pg_control_checkpoint() can show the old timeline just after a promotion.
 primary_timeline() {
     local host="$1"
-    query_remote "primary_timeline" "${host}" "select timeline_id from pg_control_checkpoint()"
+    query_remote "primary_timeline" "${host}" "select ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::bigint"
 }
 
 # Sets BACKUP_COUNT; returns non-zero on a pgbackrest failure. A count is
