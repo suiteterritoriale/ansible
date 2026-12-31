@@ -18,10 +18,12 @@ Without this unit, the features below do not run: the tasks stay in the Redis qu
 | Conversation document parse | `chat.tasks.parse_and_store_conversation_document_task` | A user attaches a document to a chat turn. The turn waits for the result through `CELERY_RESULT_BACKEND`, up to `DOCUMENT_PARSE_RESULT_TIMEOUT_SECONDS` (default `360`). |
 | Project file indexing | `chat.tasks.index_project_attachment_task` | The malware scan marks a project file safe, or a user starts a re-index of a failed file. The backend does not wait for the result. |
 | Conversation summarization | `chat.tasks.summarize_conversation_history` | The conversation history exceeds its token budget. The task retries on model API errors. |
+| Conversation re-index | `chat.tasks.reindex_conversation_task` | A user resumes a conversation whose documents are no longer in the index. The turn waits for the result. |
+| Presentation generation (optional) | `chat.tasks.build_deck_task` | A user asks for a presentation. The turn waits for the result. It runs only with `FEATURE_FLAG_PRESENTATION_GENERATION`. |
 | Model health poll (optional, release after `v0.0.25`) | `chat.tasks.fetch_model_health_task` | Beat fires it every `MODEL_HEALTH_POLL_INTERVAL_SECONDS`. It runs only with `MODEL_HEALTH_POLL_PROVIDER=albert`. |
 | RAG collection de-index (optional, release after `v0.0.25`) | `chat.tasks.deindex_inactive_collections_task` | Beat fires it on the `DEINDEX_INACTIVE_COLLECTIONS_CRON` schedule. It runs only when this variable is set. |
 
-The first three features are core Conversations behaviour. Deploy the workers unit on every
+The first four features are core Conversations behaviour. Deploy the workers unit on every
 production installation.
 
 ## Container Stack

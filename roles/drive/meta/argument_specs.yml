@@ -30,7 +30,7 @@ argument_specs:
         type: "str"
         description: "Tag of the drive docker images to deploy."
         # renovate: datasource=github-releases depName=suitenumerique/drive versioning=semver
-        default: "v1.1.1"
+        default: "v1.4.0"
       st_drive_frontend_tag:
         type: "str"
         description:
@@ -165,7 +165,7 @@ argument_specs:
         type: "str"
         description: "Tag of the collabora docker image to deploy."
         # renovate: datasource=docker depName=docker.io/collabora/code versioning=loose
-        default: "26.04.6.2.1"
+        default: "26.04.7.1.1"
       st_drive_collabora_dir:
         type: "str"
         description: "Remote path to the base directory for collabora app."
@@ -201,7 +201,7 @@ argument_specs:
         type: "str"
         description: "Tag of the cadvisor docker image to deploy."
         # renovate: datasource=docker depName=ghcr.io/google/cadvisor
-        default: "v0.61.1"
+        default: "v0.62.0"
       st_drive_cadvisor_port:
         type: "str"
         description: "The host published port of the cadvisor container."

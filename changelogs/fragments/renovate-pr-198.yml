@@ -1,0 +1,2 @@
+minor_changes:
+  - "Update docker.io/livekit/egress Docker tag to v1.16.0. The MP4 recordings now use the requested audio bitrate, so their size can change."

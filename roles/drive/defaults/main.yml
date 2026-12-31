@@ -9,7 +9,7 @@ st_drive_frontend_image: docker.io/lasuite/drive-frontend
 # Image repository for the drive backend.
 st_drive_backend_image: docker.io/lasuite/drive-backend
 # Tag of the drive docker images to deploy.
-st_drive_tag: v1.1.1
+st_drive_tag: v1.4.0
 # Tag of the drive frontend docker image to deploy.
 # Set it only to deploy a rebuild of this image. Remove the override before you upgrade the collection or change st_drive_tag.
 st_drive_frontend_tag: '{{ st_drive_tag }}'
@@ -68,7 +68,7 @@ st_drive_collabora_enabled: false
 # Image repository for collabora.
 st_drive_collabora_image: docker.io/collabora/code
 # Tag of the collabora docker image to deploy.
-st_drive_collabora_tag: 26.04.6.2.1
+st_drive_collabora_tag: 26.04.7.1.1
 # Remote path to the base directory for collabora app.
 st_drive_collabora_dir: /opt/drive/collabora
 # Local path to the custom template to use for collabora env file.
@@ -84,6 +84,6 @@ st_drive_cadvisor_enabled: false
 # Image repository for the cadvisor container.
 st_drive_cadvisor_image: ghcr.io/google/cadvisor
 # Tag of the cadvisor docker image to deploy.
-st_drive_cadvisor_tag: v0.61.1
+st_drive_cadvisor_tag: v0.62.0
 # The host published port of the cadvisor container.
 st_drive_cadvisor_port: '127.0.0.1:50199'

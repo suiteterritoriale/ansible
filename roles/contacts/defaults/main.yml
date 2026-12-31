@@ -51,6 +51,6 @@ st_contacts_cadvisor_enabled: false
 # Image repository for the cadvisor container.
 st_contacts_cadvisor_image: ghcr.io/google/cadvisor
 # Tag of the cadvisor docker image to deploy.
-st_contacts_cadvisor_tag: v0.61.1
+st_contacts_cadvisor_tag: v0.62.0
 # The host published port of the cadvisor container.
 st_contacts_cadvisor_port: '127.0.0.1:51199'

@@ -15,7 +15,7 @@ st_meet_frontend_image: docker.io/lasuite/meet-frontend
 # Image repository for the meet backend.
 st_meet_backend_image: docker.io/lasuite/meet-backend
 # Tag of the meet docker image to deploy.
-st_meet_tag: v1.39.0
+st_meet_tag: v1.42.0
 # Tag of the meet frontend docker image to deploy.
 # Set it only to deploy a rebuild of this image. Remove the override before you upgrade the collection or change st_meet_tag.
 st_meet_frontend_tag: '{{ st_meet_tag }}'
@@ -56,7 +56,7 @@ st_meet_livekit_image: docker.io/livekit/livekit-server
 # Image repository for the livekit valkey.
 st_meet_livekit_valkey_image: docker.io/valkey/valkey
 # Tag of the livekit docker image to deploy.
-st_meet_livekit_tag: v1.14.0
+st_meet_livekit_tag: v1.14.1
 # Tag of the livekit caddyl4 docker image to deploy.
 st_meet_livekit_caddyl4_tag: v2.11.3
 # Tag of the valkey docker image to deploy for livekit when using the full compose template.
@@ -92,7 +92,7 @@ st_meet_livekit_directories:
 # Image repository for livekit egress.
 st_meet_egress_image: docker.io/livekit/egress
 # Tag of the livekit egress docker image to deploy.
-st_meet_egress_tag: v1.15.0
+st_meet_egress_tag: v1.16.0
 # Optional CPU limit for the livekit egress container (podman-compose `cpus`, e.g. '2' or '1.5'). Recommended on single-node setups so starting a recording (CPU-heavy transcoding) cannot starve the livekit server. Empty means no limit.
 st_meet_egress_cpus: ''
 # Optional memory limit for the livekit egress container (podman-compose `mem_limit`, e.g. '2g'). Recommended on single-node setups so a recording cannot OOM the node and take down the livekit server. Empty means no limit.
@@ -111,7 +111,7 @@ st_meet_egress_files:
 # Image repository for the cadvisor container.
 st_meet_cadvisor_image: ghcr.io/google/cadvisor
 # Tag of the cadvisor docker image to deploy.
-st_meet_cadvisor_tag: v0.61.1
+st_meet_cadvisor_tag: v0.62.0
 # Triggers the installation of the cadvisor container, used to send metrics to a Prometheus compatible server and logs to a Loki server.
 st_meet_cadvisor_enabled: false
 # The host published port of the cadvisor container.

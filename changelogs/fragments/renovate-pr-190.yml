@@ -1,0 +1,2 @@
+minor_changes:
+  - "Update dependency suitenumerique/drive to v1.4.0. A Celery worker now sends the invitation emails. Deploy the drive workers. If you set ``st_drive_workers_env`` separately, add the ``DJANGO_EMAIL_*`` variables to it. The upgrade invalidates the open Collabora sessions. Ask the users to save and close their documents before the deploy. The default theme is now a neutral gray. Set ``FRONTEND_THEME=dsfr-light`` to keep the previous theme."

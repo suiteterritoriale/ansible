@@ -25,7 +25,7 @@ Installs and configures the Drive application from La Suite Territoriale on Debi
 | st_drive_registries | Optional private container registries to login the `drive` user onto. | list of `dict` | no |  |
 | st_drive_frontend_image | Image repository for the drive frontend. | str | no | `docker.io/lasuite/drive-frontend` |
 | st_drive_backend_image | Image repository for the drive backend. | str | no | `docker.io/lasuite/drive-backend` |
-| st_drive_tag | Tag of the drive docker images to deploy. | str | no | `v1.1.1` |
+| st_drive_tag | Tag of the drive docker images to deploy. | str | no | `v1.4.0` |
 | st_drive_frontend_tag | Tag of the drive frontend docker image to deploy. Set it only to deploy a rebuild of this image. Remove the override before you upgrade the collection or change st_drive_tag. | str | no | `{{ st_drive_tag }}` |
 | st_drive_backend_tag | Tag of the drive backend docker image to deploy. The workers unit uses the same tag. Set it only to deploy a rebuild of this image. Remove the override before you upgrade the collection or change st_drive_tag. | str | no | `{{ st_drive_tag }}` |
 | st_drive_enabled | Triggers the installation of the drive application. | bool | no | `False` |
@@ -53,7 +53,7 @@ Installs and configures the Drive application from La Suite Territoriale on Debi
 | st_drive_workers_compose_template | Local path to the custom template to use for workers compose file. | str | no | `workers/compose.yaml.j2` |
 | st_drive_collabora_enabled | Triggers the installation of collabora. | bool | no | `False` |
 | st_drive_collabora_image | Image repository for collabora. | str | no | `docker.io/collabora/code` |
-| st_drive_collabora_tag | Tag of the collabora docker image to deploy. | str | no | `26.04.6.2.1` |
+| st_drive_collabora_tag | Tag of the collabora docker image to deploy. | str | no | `26.04.7.1.1` |
 | st_drive_collabora_dir | Remote path to the base directory for collabora app. | str | no | `/opt/drive/collabora` |
 | st_drive_collabora_env_template | Local path to the custom template to use for collabora env file. | str | no | `collabora/env.j2` |
 | st_drive_collabora_env | Content of the default collabora_env_template, not used if st_drive_collabora_env_template is defined. | str | no |  |
@@ -62,7 +62,7 @@ Installs and configures the Drive application from La Suite Territoriale on Debi
 | st_drive_collabora_port | The port to open on the host, redirecting to port 9980 in the container. It can also specify the ip address, something like 127.0.0.1:9980. | str | no | `50101` |
 | st_drive_cadvisor_enabled | Triggers the installation of the cadvisor container, a Prometheus-compliant containers monitoring tool. | bool | no | `False` |
 | st_drive_cadvisor_image | Image repository for the cadvisor container. | str | no | `ghcr.io/google/cadvisor` |
-| st_drive_cadvisor_tag | Tag of the cadvisor docker image to deploy. | str | no | `v0.61.1` |
+| st_drive_cadvisor_tag | Tag of the cadvisor docker image to deploy. | str | no | `v0.62.0` |
 | st_drive_cadvisor_port | The host published port of the cadvisor container. | str | no | `127.0.0.1:50199` |
 | st_drive_collabora_fonts_src | Local path to a directory containing ttf / otf fonts to install on the collabora instance | str | no |  |
 

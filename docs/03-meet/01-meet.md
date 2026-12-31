@@ -41,7 +41,7 @@ Caddy owns the host port and dispatches each request to the backend, the fronten
 | Platform | Debian Trixie |
 | RAM | 1 GB minimum |
 | Disk | 2 GB for images + data |
-| Database | External PostgreSQL (configured via env) |
+| Database | External PostgreSQL 15 or later (configured via env) |
 | Redis | External Redis (configured via env) |
 | Identity | Keycloak (see [02-keycloak](../02-keycloak/01-keycloak.md)) |
 

@@ -121,7 +121,7 @@ st_messages_mpa_caddy_healthcheck_port: '50403'
 st_messages_mpa_rspamd_image: docker.io/rspamd/rspamd
 # The tag of the rspamd docker image to use.
 # See https://hub.docker.com/r/rspamd/rspamd/tags.
-st_messages_mpa_rspamd_tag: 4.3.3
+st_messages_mpa_rspamd_tag: 4.3.5
 # The host published port for the rspamd controller/webui.
 st_messages_mpa_rspamd_controller_port: '50404'
 # The score triggering the add_header action on Messages.
@@ -187,6 +187,6 @@ st_messages_cadvisor_enabled: false
 # Image repository for the cadvisor container.
 st_messages_cadvisor_image: ghcr.io/google/cadvisor
 # Tag of the cadvisor docker image to deploy.
-st_messages_cadvisor_tag: v0.61.1
+st_messages_cadvisor_tag: v0.62.0
 # The host published port of the cadvisor container.
 st_messages_cadvisor_port: '127.0.0.1:50499'

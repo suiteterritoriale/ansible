@@ -53,7 +53,7 @@ See [roles/conversations/REFERENCE.md](../../roles/conversations/REFERENCE.md) f
 |----------|-------------|---------|
 | `st_conversations_enabled` | Enable the conversations app | `false` |
 | `st_conversations_public_host` | Public hostname for the app | **(required)** |
-| `st_conversations_tag` | Docker image tag, the default of the per-image tags | `v0.0.31` |
+| `st_conversations_tag` | Docker image tag, the default of the per-image tags | `v0.0.32` |
 | `st_conversations_frontend_tag` | Docker image tag of the frontend | `{{ st_conversations_tag }}` |
 | `st_conversations_backend_tag` | Docker image tag of the backend and the workers | `{{ st_conversations_tag }}` |
 | `st_conversations_dir` | Application directory | `/opt/conversations/conversations` |
@@ -175,7 +175,7 @@ must be uppercase: `ENABLED`, `DYNAMIC`, or `DISABLED`.
 | Document upload / RAG | `ALBERT_API_URL`, `ALBERT_API_KEY`; periodic jobs: see [Periodic Jobs](#periodic-jobs) | `FEATURE_FLAG_DOCUMENT_UPLOAD=ENABLED` |
 | Web search (Brave) | `BRAVE_API_KEY` | `FEATURE_FLAG_WEB_SEARCH=ENABLED` |
 | Web search (Staan) | `STAAN_API_KEY` | `FEATURE_FLAG_WEB_SEARCH=ENABLED` |
-| Presentation generation | _(none)_ | `FEATURE_FLAG_PRESENTATION_GENERATION=ENABLED` |
+| Presentation generation (see the warning below) | _(none)_, needs the [workers](02-workers.md) | `FEATURE_FLAG_PRESENTATION_GENERATION=ENABLED` |
 | Edit in Docs | `DOCS_BASE_URL=https://docs.example.org`, `OIDC_STORE_ACCESS_TOKEN=true` | _(none)_ |
 | data.gouv MCP connector | `DATAGOUV_CONNECTOR_URL`, optional `DATAGOUV_CONNECTOR_INIT_TIMEOUT`, `DATAGOUV_CONNECTOR_READ_TIMEOUT` | `FEATURE_FLAG_DATAGOUV_CONNECTOR=ENABLED` |
 
@@ -183,6 +183,11 @@ The `web_search` value of the model entry in the LLM catalog selects the web sea
 `"chat.tools.web_search_brave.web_search_brave_llm_context"` for Brave, or
 `"chat.tools.web_search_staan.web_search_staan"` for Staan. The two data.gouv timeouts are in
 seconds, with defaults `5.0` (init) and `30.0` (read). The value `0` removes the timeout.
+
+> [!WARNING]
+> Since `v0.0.32`, the download link of a presentation is `/media/*` on the public host. The
+> Caddyfile of the role does not serve this path, so the user cannot download the file. Use a custom
+> Caddyfile, or keep this feature disabled.
 
 > [!NOTE]
 > "Edit in Docs" needs `OIDC_STORE_ACCESS_TOKEN=true` in addition to `DOCS_BASE_URL`. The

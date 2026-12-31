@@ -1,0 +1,4 @@
+breaking_changes:
+  - "meet - meet v1.42.0 requires PostgreSQL 15 or later. Upgrade the database before you deploy this release. With PostgreSQL 14, the migration fails and the new backend cannot use the database."
+minor_changes:
+  - "Update dependency suitenumerique/meet to v1.42.0"

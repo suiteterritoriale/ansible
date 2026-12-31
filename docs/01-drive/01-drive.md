@@ -64,7 +64,7 @@ See [roles/drive/REFERENCE.md](../../roles/drive/REFERENCE.md) for the complete 
 | `st_drive_caddy_env` | Caddy env content: `CADDY_S3_PROTOCOL`, `CADDY_S3_HOST`, `CADDY_S3_BUCKET` for the media proxy, plus optional `CADDY_ADMIN_IP_ALLOWLIST` / `CADDY_TRUSTED_PROXIES` / `CADDY_METRICS_IP_ALLOWLIST` / `CADDY_METRICS_HOST` | _(empty, required keys)_ |
 | `st_drive_backend_run_migrations` | Run Django migrations on deploy | `true` |
 
-> Set a per-image tag only to deploy a rebuild of one image, for example `st_drive_frontend_tag: v1.1.1-1`. Remove the override before you upgrade the collection or change `st_drive_tag`.
+> Set a per-image tag only to deploy a rebuild of one image, for example `st_drive_frontend_tag: v1.4.0-1`. Remove the override before you upgrade the collection or change `st_drive_tag`.
 
 ## Network & Ports
 
@@ -200,7 +200,7 @@ st_drive_backend_run_migrations: "{{ true if inventory_hostname == ansible_play_
 
 ## Upgrading to drive v1
 
-Drive `v1.1.1` is the default `st_drive_tag`. Apply these changes when you upgrade from `v0.25`.
+Apply these changes when you upgrade from `v0.25`.
 
 - `RESTRICT_UPLOAD_FILE_TYPE` is no longer a boolean. The valid values are `allowlist`, `denylist`,
   and `off`. If `st_drive_backend_env` sets it, replace `True` with `allowlist` and `False` with
@@ -217,6 +217,19 @@ Drive `v1.1.1` is the default `st_drive_tag`. Apply these changes when you upgra
   Update the dashboards and alerts that use them.
 
 The role sets the new media security headers in the Caddyfile. You do not need to take action.
+
+## Upgrading to drive v1.4
+
+Read these points when you upgrade from `v1.1`.
+
+- A Celery worker now sends the invitation emails. Deploy the
+  [drive workers](02-workers.md), or drive sends no invitation. If you set `st_drive_workers_env`
+  separately, add the `DJANGO_EMAIL_*` variables to it. A workers host needs access to the SMTP server.
+- The upgrade invalidates the open Collabora sessions. Ask the users to save and close their
+  documents before the deploy.
+- The default theme is now a neutral gray. Set `FRONTEND_THEME=dsfr-light` in `st_drive_backend_env`
+  to keep the previous theme.
+- `EXTERNAL_API_AUD_ITEM_ATTRIBUTES` is deprecated. Move its content to `EXTERNAL_API_AUD_SETTINGS`.
 
 ## Custom Environment
 

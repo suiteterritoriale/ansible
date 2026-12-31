@@ -1,0 +1,2 @@
+minor_changes:
+  - "Update docker.io/rspamd/rspamd Docker tag to v4.3.5. rspamd reads more MIME parts and adds the symbol ``CHARSET_HIDDEN_URL`` with a score of 4, which is equal to the default ``st_messages_mpa_rspamd_add_header_score``. Browser pages of other sites can no longer use the controller without a password."

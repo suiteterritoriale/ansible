@@ -25,7 +25,7 @@ Installs and configures the Transfers application from La Suite Territoriale on 
 | st_transfers_registries | Optional private container registries to login the `transfers` user onto. | list of `dict` | no |  |
 | st_transfers_frontend_image | Image repository for the transfers frontend. | str | no | `ghcr.io/suitenumerique/transfers-frontend` |
 | st_transfers_backend_image | Image repository for the transfers backend. | str | no | `ghcr.io/suitenumerique/transfers-backend` |
-| st_transfers_tag | Tag of the transfers docker images to deploy. Requires >= 0.5.0: background tasks run on dramatiq, so the CLI writes `WORKER_BROKER_URL` and the workers unit is probed with `python worker.py --ping`, neither of which an earlier image has. | str | no | `0.6.1` |
+| st_transfers_tag | Tag of the transfers docker images to deploy. Requires >= 0.5.0: background tasks run on dramatiq, so the CLI writes `WORKER_BROKER_URL` and the workers unit is probed with `python worker.py --ping`, neither of which an earlier image has. | str | no | `0.7.0` |
 | st_transfers_frontend_tag | Tag of the transfers frontend docker image to deploy. Set it only to deploy a rebuild of this image. Remove the override before you upgrade the collection or change st_transfers_tag. | str | no | `{{ st_transfers_tag }}` |
 | st_transfers_backend_tag | Tag of the transfers backend docker image to deploy. The workers unit uses the same tag. Set it only to deploy a rebuild of this image. Remove the override before you upgrade the collection or change st_transfers_tag. | str | no | `{{ st_transfers_tag }}` |
 | st_transfers_enabled | Triggers the installation of the transfers application. | bool | no | `False` |
@@ -47,7 +47,7 @@ Installs and configures the Transfers application from La Suite Territoriale on 
 | st_transfers_workers_compose_template | Local path to the custom template to use for workers compose file. | str | no | `workers/compose.yaml.j2` |
 | st_transfers_cadvisor_enabled | Triggers the installation of the cadvisor container, a Prometheus-compliant containers monitoring tool. | bool | no | `False` |
 | st_transfers_cadvisor_image | Image repository for the cadvisor container. | str | no | `ghcr.io/google/cadvisor` |
-| st_transfers_cadvisor_tag | Tag of the cadvisor docker image to deploy. | str | no | `v0.61.1` |
+| st_transfers_cadvisor_tag | Tag of the cadvisor docker image to deploy. | str | no | `v0.62.0` |
 | st_transfers_cadvisor_port | The host published port of the cadvisor container. | str | no | `127.0.0.1:50799` |
 
 ## Dependencies

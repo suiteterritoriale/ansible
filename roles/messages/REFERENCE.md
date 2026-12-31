@@ -83,7 +83,7 @@ Installs and configures the Messages application from La Suite Territoriale on D
 | st_messages_mpa_caddy_port | The host published port for the caddy /checkv2 endpoint. | str | no | `50402` |
 | st_messages_mpa_caddy_healthcheck_port | The host published port for the caddy /healthcheck endpoint. | str | no | `50403` |
 | st_messages_mpa_rspamd_image | Image repository for the mpa rspamd. | str | no | `docker.io/rspamd/rspamd` |
-| st_messages_mpa_rspamd_tag | The tag of the rspamd docker image to use. See https://hub.docker.com/r/rspamd/rspamd/tags. | str | no | `4.3.3` |
+| st_messages_mpa_rspamd_tag | The tag of the rspamd docker image to use. See https://hub.docker.com/r/rspamd/rspamd/tags. | str | no | `4.3.5` |
 | st_messages_mpa_rspamd_controller_password | Password of the rspamd controller webui. | str | no |  |
 | st_messages_mpa_rspamd_controller_port | The host published port for the rspamd controller/webui. | str | no | `50404` |
 | st_messages_mpa_rspamd_add_header_score | The score triggering the add_header action on Messages. | str | no | `4` |
@@ -115,7 +115,7 @@ Installs and configures the Messages application from La Suite Territoriale on D
 | st_messages_mpa_timeout | Seconds the systemd unit waits for every container of the mpa stack to report healthy. The first exav start downloads the prebuilt database before it reports healthy. | int | no | `300` |
 | st_messages_cadvisor_enabled | Triggers the installation of the cadvisor container, a Prometheus-compliant containers monitoring tool. | bool | no | `False` |
 | st_messages_cadvisor_image | Image repository for the cadvisor container. | str | no | `ghcr.io/google/cadvisor` |
-| st_messages_cadvisor_tag | Tag of the cadvisor docker image to deploy. | str | no | `v0.61.1` |
+| st_messages_cadvisor_tag | Tag of the cadvisor docker image to deploy. | str | no | `v0.62.0` |
 | st_messages_cadvisor_port | The host published port of the cadvisor container. | str | no | `127.0.0.1:50499` |
 
 #### Choices for main > st_messages_mpa_antivirus_engine
