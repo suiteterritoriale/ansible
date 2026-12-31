@@ -22,6 +22,7 @@
     that:
       - st_postgresql_pgbackrest_enabled
       - st_postgresql_repmgr_password | default('') | length > 0
+      - st_postgresql_repmgr_password | default('') is not search('[\r\n]')
       - st_postgresql_listen_addresses != 'localhost'
       - inventory_hostname in st_postgresql_repmgr_nodes | map(attribute='name')
       - st_postgresql_repmgr_nodes | map(attribute='name') | unique | length == st_postgresql_repmgr_nodes | length
@@ -41,6 +42,7 @@
       this host, with unique names and node ids above 0, names and addresses made of letters, digits, dots,
       dashes, underscores (and colons for addresses), and at least one node that can become primary.
       The repmgr user and database names must be made of letters, digits and underscores.
+      The repmgr password must not contain a line break.
     quiet: true
 
 - name: "Set the effective repmgr failover value."
@@ -100,6 +102,11 @@
     quiet: true
 
 - name: "Assert the privileges settings."
+  # A failed assertion prints the loop item.
+  vars:
+    users_without_password: >-
+      {{ st_postgresql_users | map('dict2items') | map('rejectattr', 'key', 'equalto', 'password')
+      | map('list') | map('items2dict') | list }}
   ansible.builtin.assert:
     that:
       - item.1.db in st_postgresql_databases | selectattr('owner', 'defined') | map(attribute='name')
@@ -107,6 +114,6 @@
       The privileges of {{ item.0.name }} name the database {{ item.1.db }}. This database must be in
       st_postgresql_databases, with an owner.
     quiet: true
-  loop: "{{ st_postgresql_users | subelements('privs', skip_missing=true) }}"
+  loop: "{{ users_without_password | subelements('privs', skip_missing=true) }}"
   loop_control:
     label: "{{ item.0.name }} on {{ item.1.db }}"

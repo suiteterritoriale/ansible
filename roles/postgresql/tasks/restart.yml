@@ -1,0 +1,83 @@
+---
+- name: "Read the repmgrd pause state."
+  when:
+    - st_postgresql_mode == 'repmgr'
+    - st_postgresql_repmgr_failover == 'automatic'
+  ansible.builtin.command: "repmgr -f /etc/repmgr.conf service status --csv"
+  become: true
+  become_user: postgres
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: st_postgresql_repmgrd_pause_state
+
+# repmgr 5.5 CSV columns: node id, name, role, status, repmgrd running, pid, paused (1 or 0), priority, upstream last seen, location.
+- name: "Set the repmgrd pause decision."
+  ansible.builtin.set_fact:
+    st_postgresql_repmgrd_pause: >-
+      {{ st_postgresql_repmgrd_pause_state.rc | default(1) == 0
+         and st_postgresql_repmgrd_pause_state.stdout_lines | default([])
+             | reject('match', '^([^,]*,){6}1(,|$)') | list | length > 0 }}
+    st_postgresql_repmgrd_unpause: >-
+      {{ st_postgresql_repmgrd_pause_state.stdout_lines | default([])
+         | select('match', '^([^,]*,){6}1(,|$)') | list | length == 0 }}
+
+# A restart of PostgreSQL makes repmgrd start a failover, so the role pauses repmgrd around it.
+- name: "Restart PostgreSQL with repmgrd paused."
+  block:
+    # A node that is down can make the command fail, so the next task checks the result.
+    - name: "Pause repmgrd."
+      when: st_postgresql_repmgrd_pause
+      ansible.builtin.command: "repmgr -f /etc/repmgr.conf service pause"
+      become: true
+      become_user: postgres
+      changed_when: false
+      failed_when: false
+
+    # Check mode skips the command, so the defaults keep the task successful.
+    - name: "Check that every running repmgrd is paused."
+      when: st_postgresql_repmgrd_pause
+      ansible.builtin.command: "repmgr -f /etc/repmgr.conf service status --csv"
+      become: true
+      become_user: postgres
+      changed_when: false
+      register: st_postgresql_repmgrd_pause_check
+      failed_when: >-
+        st_postgresql_repmgrd_pause_check.rc | default(0) != 0
+        or st_postgresql_repmgrd_pause_check.stdout_lines | default([])
+           | select('match', '^([^,]*,){4}1,[^,]*,0(,|$)') | list | length > 0
+
+    - name: "Restart the PostgreSQL service."
+      ansible.builtin.systemd_service:
+        name: "postgresql@{{ st_postgresql_version }}-main"
+        state: restarted
+  always:
+    - name: "Unpause repmgrd."
+      when:
+        - st_postgresql_repmgrd_pause
+        - st_postgresql_repmgrd_unpause
+      ansible.builtin.command: "repmgr -f /etc/repmgr.conf service unpause"
+      become: true
+      become_user: postgres
+      changed_when: false
+      failed_when: false
+      register: st_postgresql_repmgrd_unpause_result
+
+    - name: "Warn when repmgrd stays paused."
+      when:
+        - st_postgresql_repmgrd_pause
+        - st_postgresql_repmgrd_unpause
+        - st_postgresql_repmgrd_unpause_result.rc | default(0) != 0
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: the unpause of repmgrd failed on {{ inventory_hostname }}. The automatic failover stays off while repmgrd is paused.
+          Run "repmgr -f /etc/repmgr.conf service unpause" as postgres on a running node.
+
+    - name: "Warn about the pause that existed before the run."
+      when:
+        - st_postgresql_repmgrd_pause_state.rc | default(1) == 0
+        - not st_postgresql_repmgrd_unpause
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: repmgrd was paused on a node before the run. The role leaves repmgrd paused on the cluster, and the automatic failover stays off.
+          Run "repmgr -f /etc/repmgr.conf service unpause" as postgres on a running node.

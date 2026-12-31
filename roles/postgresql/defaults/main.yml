@@ -74,7 +74,7 @@ st_postgresql_repmgr_database: repmgr
 # Local path to the repmgr configuration template.
 st_postgresql_repmgr_config_template: repmgr.conf.j2
 # In repmgr mode, the failover mode.
-# manual does not run repmgrd. An operator promotes a standby with pgmanage.
+# manual does not run repmgrd. An operator promotes a standby with repmgr. See the replication documentation.
 # automatic runs repmgrd on each registered node for automatic failover.
 # automatic requires at least 3 nodes in st_postgresql_repmgr_nodes. A node with never_primary counts, because it votes.
 # automatic also requires at least 2 nodes that can become primary.

@@ -3,7 +3,7 @@
 # targets: init-primary on the primary, init-standby or register on a
 # standby, switchover on the promotion target. It never deletes archive
 # data; a stale timeline only prints commands. With automatic failover,
-# init-primary and init-standby also manage repmgrd on the local node.
+# init-primary, init-standby, and register also manage repmgrd on the local node.
 set -euo pipefail
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -38,7 +38,8 @@ Commands:
     [--force]        Destroy the local data directory first.
   switchover         Promote the local standby to primary.
                      repmgr pauses repmgrd during the switchover.
-  register           Push a priority change into repmgr.nodes on a standby.
+  register           Register the local standby again, for example after
+                     a priority change. With automatic failover, also start repmgrd.
 EOF
 }
 
@@ -63,6 +64,10 @@ join_lines() {
 stop_repmgrd() {
     if [[ "${FAILOVER}" == "automatic" ]]; then
         systemctl stop "${REPMGRD_UNIT}" || true
+        if systemctl is-active --quiet "${REPMGRD_UNIT}"; then
+            echo "pgmanage: ${REPMGRD_UNIT} is still active. Stop it, then retry." >&2
+            exit 1
+        fi
     fi
 }
 
@@ -128,6 +133,16 @@ is_registered_primary() {
         return 1
     fi
     [[ "$(trim <<< "${result}")" == "t" ]]
+}
+
+# An unregistered throwaway cluster also reports "not in recovery", so
+# only a registered primary blocks the wipe.
+is_local_registered_primary() {
+    local result=""
+    if result=$(as_pg psql -p "${PGPORT}" -d "${REPMGR_DB}" -tAc "select (to_regclass('repmgr.nodes') is not null) and not pg_is_in_recovery()" 2>/dev/null); then
+        result=$(trim <<< "${result}")
+    fi
+    [[ "${result}" == "t" ]]
 }
 
 # An id pinned in REPMGR_CONF must still match repmgr.nodes on the primary,
@@ -357,7 +372,7 @@ wait_for_streaming() {
         if [[ "${waited}" -ge "${WAIT_TIMEOUT}" ]]; then
             echo "pgmanage: timed out waiting for ${UNIT} to stream from ${primary}." >&2
             show_pg_log
-            echo "pgmanage: once it catches up, run: repmgr -f ${REPMGR_CONF} standby register --force" >&2
+            echo "pgmanage: once it catches up, run: pgmanage register" >&2
             exit 1
         fi
         if [[ "$((waited - last_report))" -ge 10 ]]; then
@@ -478,8 +493,6 @@ cmd_init_primary() {
         fi
     done
 
-    stop_repmgrd
-
     as_pg pgbackrest --stanza="${STANZA}" stanza-create
     as_pg pgbackrest --stanza="${STANZA}" check
 
@@ -500,6 +513,7 @@ cmd_init_primary() {
     if [[ "${registered}" == "1" ]]; then
         echo "pgmanage: ${NODE_NAME} is already registered."
     else
+        stop_repmgrd
         as_pg repmgr -f "${REPMGR_CONF}" primary register
     fi
 
@@ -549,13 +563,7 @@ cmd_init_standby() {
         echo "pgmanage: ${NODE_NAME} is the current primary. init-standby refuses to run here." >&2
         exit 1
     fi
-    # An unregistered throwaway cluster also reports "not in recovery", so
-    # only a registered primary blocks the wipe.
-    local local_primary=""
-    if local_primary=$(as_pg psql -p "${PGPORT}" -d "${REPMGR_DB}" -tAc "select (to_regclass('repmgr.nodes') is not null) and not pg_is_in_recovery()" 2>/dev/null); then
-        local_primary=$(trim <<< "${local_primary}")
-    fi
-    if [[ "${local_primary}" == "t" ]]; then
+    if is_local_registered_primary; then
         echo "pgmanage: local PostgreSQL is a registered primary. Refusing to overwrite it." >&2
         exit 1
     fi
@@ -568,6 +576,13 @@ cmd_init_standby() {
     refuse_stale_timelines "${tl}"
 
     stop_repmgrd
+
+    # repmgrd can promote this node during the preflight.
+    if is_local_registered_primary; then
+        echo "pgmanage: repmgrd promoted local PostgreSQL. Refusing to overwrite it." >&2
+        start_repmgrd
+        exit 1
+    fi
 
     systemctl stop "${UNIT}"
 
@@ -646,6 +661,8 @@ cmd_register() {
     check_node_id "${primary}"
 
     as_pg repmgr -f "${REPMGR_CONF}" standby register --force
+
+    start_repmgrd
 }
 
 main() {

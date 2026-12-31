@@ -190,6 +190,29 @@
   failed_when: false
   register: st_postgresql_repmgr_peer_probe
 
+# A probe can fail on a peer that is up, for example after a password change. The role of this peer is then unknown.
+- name: "Check that the peers with a failed probe are down."
+  when:
+    - st_postgresql_repmgr_failover == 'automatic'
+    - item.rc is defined and item.rc != 0
+  ansible.builtin.command:
+    argv:
+      - pg_isready
+      - -q
+      - -h
+      - "{{ item.item.address | default(item.item.name, true) }}"
+      - -p
+      - "{{ st_postgresql_port }}"
+      - -t
+      - "5"
+  loop: "{{ st_postgresql_repmgr_peer_probe.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: st_postgresql_repmgr_peer_ready
+
 # A primary with another primary in the cluster is a stale former primary: repmgrd must not manage it.
 - name: "Start the repmgrd instance."
   when:
@@ -199,7 +222,23 @@
     - >-
       st_postgresql_recovery_probe.stdout | default('') | trim == 't'
       or (st_postgresql_is_primary
-      and st_postgresql_repmgr_peer_probe.results | map(attribute='stdout', default='') | map('trim') | select('equalto', 't') | list | length == 0)
+      and st_postgresql_repmgr_peer_probe.results | map(attribute='stdout', default='') | map('trim') | select('equalto', 't') | list | length == 0
+      and st_postgresql_repmgr_peer_ready.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'in', [0, 1]) | list | length == 0)
   ansible.builtin.systemd_service:
     name: "repmgrd@{{ st_postgresql_version }}-main"
     state: started
+
+- name: "Warn about the peers with an unknown role."
+  when:
+    - st_postgresql_repmgr_failover == 'automatic'
+    - st_postgresql_is_primary
+    - st_postgresql_repmgr_registered.stdout | default('') | trim == '1'
+    - st_postgresql_repmgr_peer_ready.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'in', [0, 1]) | list | length > 0
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: these peers are up, but the probe of their role failed:
+      {{ st_postgresql_repmgr_peer_ready.results | selectattr('rc', 'defined') | selectattr('rc', 'in', [0, 1]) | map(attribute='item.item.name') | join(', ') }}.
+      The role does not start repmgrd on {{ inventory_hostname }}.
+      A repmgrd that already runs stays active.
+      Check the repmgr password and the pg_hba rules of these peers.
+      If a peer is still starting, run the role again later.

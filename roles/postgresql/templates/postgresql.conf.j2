@@ -5,9 +5,9 @@
 {%- elif value is number -%}
 {{ value }}
 {%- elif value is sequence and value is not string and value is not mapping -%}
-'{{ value | map('string') | join(',') | replace("'", "''") }}'
+'{{ value | map('string') | join(',') | replace('\\', '\\\\') | replace("'", "''") }}'
 {%- else -%}
-'{{ value | string | replace("'", "''") }}'
+'{{ value | string | replace('\\', '\\\\') | replace("'", "''") }}'
 {%- endif -%}
 {%- endmacro %}
 port = {{ render(st_postgresql_port) }}

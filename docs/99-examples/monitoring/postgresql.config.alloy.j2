@@ -20,7 +20,7 @@ prometheus.exporter.unix "default" {
 // The DSN must be a URL, and the password must not contain a space.
 prometheus.exporter.postgres "default" {
   data_source_names = [
-    {{ ('postgresql://' ~ pg_monitoring_user ~ ':' ~
+    {{ ('postgresql://' ~ (pg_monitoring_user | urlencode | replace('/', '%2F')) ~ ':' ~
       (vault_postgresql_monitoring_password | urlencode | replace('/', '%2F')) ~
       '@/postgres?host=/var/run/postgresql&port=' ~ st_postgresql_port | default(5432) ~
       '&sslmode=disable') | to_json }},
@@ -176,9 +176,15 @@ loki.source.file "postgresql" {
 loki.process "postgresql" {
   forward_to = [loki.process.default.receiver]
 
-  // Extract the level from the default log_line_prefix, for example "LOG:" or "ERROR:"
+  // Extract the time and the level from the default log_line_prefix, for example "LOG:" or "ERROR:"
   stage.regex {
-    expression = "^\\S+ \\S+ \\S+ \\[\\d+\\] (?:\\S+@\\S+ )?(?P<level>[A-Z]+[0-9]*):"
+    expression = "^(?P<pg_time>\\S+ \\S+ \\S+) \\[\\d+\\] (?:\\S+@\\S+ )?(?P<level>[A-Z]+[0-9]*):"
+  }
+
+  // The prefix holds a zone abbreviation, so Alloy must run in the time zone of log_timezone.
+  stage.timestamp {
+    source = "pg_time"
+    format = "2006-01-02 15:04:05.000 MST"
   }
 
   stage.labels {

@@ -28,4 +28,4 @@ print(json.dumps({
 ')"
 
 # The configuration on stdin keeps the webhook out of the process list.
-printf 'url = "%s"\n' "${webhook}" | curl -fsS --config - -X POST -H 'Content-Type: application/json' --data-binary "${payload}"
+printf 'url = "%s"\n' "${webhook}" | curl -fsS --connect-timeout 10 --max-time 30 --config - -X POST -H 'Content-Type: application/json' --data-binary "${payload}"

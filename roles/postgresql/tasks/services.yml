@@ -59,6 +59,41 @@
       {{ inventory_hostname }} was a primary and another node is primary now: rebuild it with
       pgmanage init-standby --force. The role does not start it.
 
+# A probe can fail on a peer that is up, for example after a password change. The role of this peer is then unknown.
+- name: "Check that the peers with a failed probe are down."
+  when:
+    - st_postgresql_stopped_primary_candidate
+    - item.rc is defined and item.rc != 0
+  ansible.builtin.command:
+    argv:
+      - pg_isready
+      - -q
+      - -h
+      - "{{ item.item.address | default(item.item.name, true) }}"
+      - -p
+      - "{{ st_postgresql_port }}"
+      - -t
+      - "5"
+  loop: "{{ st_postgresql_peer_probe.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: st_postgresql_peer_ready
+
+- name: "Fail when the role of a running peer is unknown."
+  when:
+    - st_postgresql_stopped_primary_candidate
+    - st_postgresql_peer_ready.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'in', [0, 1]) | list | length > 0
+  ansible.builtin.fail:
+    msg: >-
+      These peers are up, but the probe of their role failed:
+      {{ st_postgresql_peer_ready.results | selectattr('rc', 'defined') | selectattr('rc', 'in', [0, 1]) | map(attribute='item.item.name') | join(', ') }}.
+      The role cannot tell if another node is primary, so it does not start {{ inventory_hostname }}.
+      Check the repmgr password and the pg_hba rules of these peers.
+      Start postgresql@{{ st_postgresql_version }}-main by hand only when this node is the primary.
+
 - name: "Start and enable the PostgreSQL service."
   ansible.builtin.systemd_service:
     name: "postgresql@{{ st_postgresql_version }}-main"
@@ -103,69 +138,11 @@
       {{ (st_postgresql_pending_restart.query_result | default([{'count': 0}]))[0].count | int > 0
       or st_postgresql_running_port | int != st_postgresql_port | int }}
 
-- name: "Read the repmgrd pause state."
-  when:
-    - st_postgresql_mode == 'repmgr'
-    - st_postgresql_repmgr_failover == 'automatic'
-    - st_postgresql_restart_required
-    - st_postgresql_restart_on_change
-    - st_postgresql_service_state.status.ActiveState | default('') == 'active'
-  ansible.builtin.command: "repmgr -f /etc/repmgr.conf service status --csv"
-  become: true
-  become_user: postgres
-  check_mode: false
-  changed_when: false
-  failed_when: false
-  register: st_postgresql_repmgrd_pause_state
-
-# repmgr 5.5 CSV columns: node id, name, role, status, repmgrd running, pid, paused (1 or 0), priority, upstream last seen, location.
-- name: "Set the repmgrd pause decision."
-  ansible.builtin.set_fact:
-    st_postgresql_repmgrd_pause: >-
-      {{ st_postgresql_mode == 'repmgr'
-         and st_postgresql_repmgr_failover == 'automatic'
-         and st_postgresql_service_state.status.ActiveState | default('') == 'active'
-         and st_postgresql_repmgrd_pause_state.rc | default(1) == 0
-         and st_postgresql_repmgrd_pause_state.stdout_lines | default([])
-             | select('match', '^[^,]*,' ~ (inventory_hostname | regex_escape) ~ ',([^,]*,){4}1(,|$)')
-             | list | length == 0 }}
-
-# A restart of PostgreSQL makes repmgrd start a failover, so the role pauses repmgrd around it.
 - name: "Restart PostgreSQL to apply the settings."
   when:
     - st_postgresql_restart_required
     - st_postgresql_restart_on_change
-  block:
-    - name: "Pause repmgrd."
-      when: st_postgresql_repmgrd_pause
-      ansible.builtin.command: "repmgr -f /etc/repmgr.conf service pause"
-      become: true
-      become_user: postgres
-      changed_when: false
-      failed_when: false
-
-    - name: "Restart the PostgreSQL service."
-      ansible.builtin.systemd_service:
-        name: "postgresql@{{ st_postgresql_version }}-main"
-        state: restarted
-  always:
-    - name: "Unpause repmgrd."
-      when: st_postgresql_repmgrd_pause
-      ansible.builtin.command: "repmgr -f /etc/repmgr.conf service unpause"
-      become: true
-      become_user: postgres
-      changed_when: false
-      failed_when: false
-      register: st_postgresql_repmgrd_unpause
-
-    - name: "Warn when repmgrd stays paused."
-      when:
-        - st_postgresql_repmgrd_pause
-        - st_postgresql_repmgrd_unpause.rc | default(0) != 0
-      ansible.builtin.debug:
-        msg: >-
-          WARNING: the unpause of repmgrd failed on {{ inventory_hostname }}. The automatic failover stays off while repmgrd is paused.
-          Run "repmgr -f /etc/repmgr.conf service unpause" as postgres on a running node.
+  ansible.builtin.import_tasks: "restart.yml"
 
 - name: "Set the pending restart state."
   ansible.builtin.set_fact:

@@ -176,7 +176,8 @@ What each command does:
   It refuses to run on the current primary.
 - `switchover` runs on a standby that streams from the primary. It runs a dry run, asks for a confirmation, and then
   runs `repmgr standby switchover --siblings-follow`. It needs a terminal.
-- `register` runs `repmgr standby register --force` on a running standby.
+- `register` runs `repmgr standby register --force` on a running standby. With automatic failover, it also starts
+  `repmgrd`.
 
 `pgmanage` never deletes archive data. When the archive holds a timeline newer than the timeline of the primary,
 `init-standby` refuses to run. It prints the `pgbackrest` commands that clean the archive. You must run them manually.
@@ -188,14 +189,45 @@ file alone does not apply it. Run `pgmanage register` on a standby. On the prima
 The role refuses to start a stopped old primary when another node is primary. The run fails with a message that names
 `pgmanage init-standby --force`. This check runs in both failover modes.
 
+### Remove a Node
+
+The role does not withdraw the access of a node that you remove from `st_postgresql_repmgr_nodes`.
+
+1. If the node is the primary, run `pgmanage switchover` on another node first.
+2. Stop PostgreSQL and `repmgrd` on the removed node. Make sure that they cannot start again.
+3. On a running node, as `postgres`, run `repmgr -f /etc/repmgr.conf standby unregister --node-id=<id>`.
+   If `repmgr cluster show` lists the removed node as a primary, use `primary unregister` instead.
+4. Remove the node from `st_postgresql_repmgr_nodes`, and run the role again. In automatic mode, the list must still
+   hold at least 3 nodes, because the validation rejects fewer. Otherwise, add a node, or set
+   `st_postgresql_repmgr_failover` to `manual`.
+5. On each remaining node, delete the `postgres@<name>` line from `/var/lib/postgresql/.ssh/authorized_keys`.
+6. On each remaining node, delete the entry of the node address from `/var/lib/postgresql/.ssh/known_hosts`.
+7. On each remaining node, delete the two repmgr rules of the node address from
+   `/etc/postgresql/<version>/main/pg_hba.conf`. These rules are for the repmgr database and `replication`.
+8. On each remaining node, reload PostgreSQL with `systemctl reload postgresql@<version>-main`.
+
+If you do not trust the removed host, change `st_postgresql_repmgr_password` and run the role again.
+You must also replace the credentials of the pgbackrest repository, because the host keeps the S3 keys.
+
 ## Failover
 
 ### Manual Failover
 
 By default, an operator fails over the cluster manually (`st_postgresql_repmgr_failover: "manual"`).
-`repmgrd` does not run.
-When the primary fails, an operator promotes a standby with `pgmanage`. The role stops, disables, and masks the
-`repmgrd@<version>-main` unit in this mode.
+`repmgrd` does not run. The role stops, disables, and masks the `repmgrd@<version>-main` unit in this mode.
+
+`pgmanage` cannot promote a standby when the primary is down. When the primary fails, do these steps:
+
+1. Fence the failed primary. Run `systemctl mask --now postgresql@<version>-main` on it.
+   If you cannot reach the host, keep it powered off or isolated from the network.
+   The role does no fencing, and a reboot starts PostgreSQL.
+2. On each standby, run `sudo -u postgres psql -p <port> -Atc "select pg_last_wal_receive_lsn()"`.
+   Promote the standby with the highest value, because another choice can lose transactions.
+3. On the standby that becomes the primary, run `sudo -u postgres repmgr -f /etc/repmgr.conf standby promote`.
+   Do not promote a node with `never_primary: true`.
+4. On each other standby, run `sudo -u postgres repmgr -f /etc/repmgr.conf standby follow`.
+5. Rebuild the old primary. Run `systemctl unmask postgresql@<version>-main` on it.
+   Then run `pgmanage init-standby --force` on it.
 
 ### Automatic Failover
 
@@ -218,8 +250,9 @@ The role makes these changes in automatic mode:
 - It configures the `repmgrd@<version>-main` systemd unit with a drop-in, `repmgrd@.service.d/st.conf`.
   The role starts the unit only on a node that has a repmgr registration.
 
-`repmgrd` starts after `pgmanage init-primary` or `pgmanage init-standby` registers the node.
-Both commands stop `repmgrd` on the local node before they change it. They start it again at the end.
+`repmgrd` starts after `pgmanage init-primary`, `init-standby`, or `register` registers the node.
+`init-standby` stops `repmgrd` on the local node before it changes the node. `init-primary` stops it only when it
+registers the node. Both commands start it again at the end.
 `pgmanage switchover` still works, because repmgr pauses `repmgrd` during a switchover.
 
 After a failover, the administrator must rebuild the old primary:
@@ -233,8 +266,15 @@ A reboot still starts PostgreSQL on the old primary, because the role enables th
 The role gives no protection at boot.
 The administrator must stop and rebuild the old primary before it reboots or gets traffic.
 
-When the role restarts PostgreSQL in automatic mode, it pauses `repmgrd` on the cluster during the restart
-(`repmgr service pause` and `repmgr service unpause`). Use `serial: 1` to restart one node at a time.
+In automatic mode, the role pauses `repmgrd` on the cluster around each PostgreSQL restart that it does.
+This includes the restart after it generates a new locale. The role uses `repmgr service pause` and
+`repmgr service unpause`. After the pause, the role checks that every running `repmgrd` is paused. If one is not,
+the run fails and the role does not restart PostgreSQL.
+
+If a node was already paused before the run, the role does not unpause the cluster after the restart. It shows a
+warning. You must then run `repmgr -f /etc/repmgr.conf service unpause` as `postgres`.
+
+Use `serial: 1` to restart one node at a time.
 When the unpause fails, the role shows a warning. The automatic failover stays off until you unpause `repmgrd`.
 
 A custom `st_postgresql_config_template` must add `repmgr` to `shared_preload_libraries` itself.
@@ -333,6 +373,7 @@ jdbc:postgresql://db01:5432,db02:5432,db03:5432/app?targetServerType=primary
 - The role does no fencing. A restarted old primary starts as a primary again. The administrator must check and
   rebuild this node before it gets traffic.
 - The role does not manage a virtual IP address.
+- The role does not withdraw the access of a removed node. See [Remove a Node](#remove-a-node).
 - Automatic failover needs at least 3 nodes. With 2 nodes, use manual failover.
 - The role does not convert an existing server into a cluster node.
 - A `posix` pgbackrest repository must be shared storage that every node mounts.
@@ -371,11 +412,12 @@ sshd -T | grep -iE '^(hostkey|hostkeyalgorithms|pubkeyacceptedalgorithms|kexalgo
 | The role fails on the `sshd` configuration | `sshd` does not allow the algorithms of the role. See [SSH](#ssh). |
 | The role fails on a symlink host key | Another tool manages `/etc/ssh/ssh_host_ecdsa_key`. Set `st_postgresql_repmgr_ssh_hostkey_type: "ed25519"`. |
 | The role fails on a missing Ed25519 key | Create `/etc/ssh/ssh_host_ed25519_key` on the node. The role does not create it. |
+| The role fails because `/var/lib/postgresql/.ssh/id_ecdsa` is not an ECDSA P-384 key | Remove `id_ecdsa` and `id_ecdsa.pub` on that node. Then run the role again on all nodes, without `serial` or `--limit`. |
 | The role fails on a node value | `st_postgresql_repmgr_failover` or `st_postgresql_repmgr_ssh_hostkey_type` differs between nodes. |
 | The role fails with "was a primary and another node is primary now" | Run `pgmanage init-standby --force` on this node. |
 | `pgmanage init-primary` refuses to run | The node is in recovery, `archive_mode` is off (restart PostgreSQL), another node is primary, the node has `never_primary: true`, or the PostgreSQL unit is not active. |
 | `pgmanage init-standby` refuses to run | The stanza has no backup, no primary is registered, or the archive holds a stale timeline. The data directory exists and `--force` is absent. The `node_id` differs from `repmgr.nodes` on the primary. The local node is a registered primary. Read the message. |
-| `pgmanage init-standby` times out | The standby does not stream. Read the log lines that the script prints. When the standby streams, run `pgmanage register`. |
-| `repmgrd` does not start | The node is not registered, a restart is pending, or `repmgr` is not in `shared_preload_libraries`. |
+| `pgmanage init-standby` times out | The standby does not stream. Read the log lines that the script prints. When the standby streams, run `pgmanage register`. It registers the standby and, in automatic mode, starts `repmgrd`. |
+| `repmgrd` does not start | The node is not registered, a restart is pending, or `repmgr` is not in `shared_preload_libraries`. On a primary: another node is primary, or a peer is up but the role cannot read its state. |
 | An SSH host key warning appears on the controller | The role replaced the ECDSA host key. Remove the old key from `known_hosts` on the controller. |
 | A switchover fails on SSH | The key exchange is incomplete. Run the role again on all nodes, without `serial` or `--limit`. |

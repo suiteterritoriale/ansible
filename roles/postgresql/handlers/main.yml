@@ -3,10 +3,10 @@
   ansible.builtin.systemd_service:
     daemon_reload: true
 
+# The systemd_service module starts a stopped unit on reload, and a stopped former primary must stay stopped.
 - name: "systemctl reload postgresql"
-  ansible.builtin.systemd_service:
-    name: "postgresql@{{ st_postgresql_version }}-main"
-    state: reloaded
+  ansible.builtin.command: "systemctl try-reload-or-restart postgresql@{{ st_postgresql_version }}-main" # noqa: command-instead-of-module
+  changed_when: true
 
 - name: "systemctl restart postgresql"
   ansible.builtin.systemd_service:

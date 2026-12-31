@@ -15,6 +15,23 @@
     ssh_key_file: ".ssh/id_ecdsa"
     ssh_key_comment: "postgres@{{ inventory_hostname }}"
 
+# The user module keeps an existing key, and ssh_config.j2 offers only ECDSA P-384.
+- name: "Read the size of the postgres ssh key."
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  ansible.builtin.command: "ssh-keygen -l -f /var/lib/postgresql/.ssh/id_ecdsa"
+  register: st_postgresql_repmgr_ssh_userkey_info
+
+- name: "Check that the postgres ssh key is ECDSA P-384."
+  when: st_postgresql_repmgr_ssh_userkey_info.rc == 0
+  ansible.builtin.assert:
+    that: st_postgresql_repmgr_ssh_userkey_info.stdout is match('^384 ')
+    fail_msg: >-
+      /var/lib/postgresql/.ssh/id_ecdsa on {{ inventory_hostname }} is not an ECDSA P-384 key.
+      The role does not replace it. Remove id_ecdsa and id_ecdsa.pub, then run the role again.
+    quiet: true
+
 - name: "Ensure postgres owns its ssh directory."
   ansible.builtin.file:
     path: "/var/lib/postgresql/.ssh"
@@ -205,7 +222,19 @@
   ignore_unreachable: true
   loop: "{{ st_postgresql_repmgr_ssh_hostkey_replace | default([]) }}"
 
-# A task, not a handler: a failed play must not lose the restart, because the next run sees a 384 bit key.
+# An earlier run can stop after it generates the key and before it restarts sshd.
+- name: "Find the ssh ECDSA host keys that are newer than the running sshd."
+  run_once: true
+  when: st_postgresql_repmgr_ssh_hostkey_type == 'ecdsa'
+  delegate_to: "{{ item }}"
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  ansible.builtin.command: "find /etc/ssh/ssh_host_ecdsa_key -newer /run/sshd.pid"
+  register: st_postgresql_repmgr_ssh_hostkey_newer
+  ignore_unreachable: true
+  loop: "{{ st_postgresql_repmgr_ssh_nodes | default([]) }}"
+
 - name: "Restart sshd after the host key change."
   run_once: true
   when: st_postgresql_repmgr_ssh_hostkey_type == 'ecdsa'
@@ -214,7 +243,10 @@
     name: "ssh"
     state: restarted
   ignore_unreachable: true
-  loop: "{{ st_postgresql_repmgr_ssh_hostkey_replace | default([]) }}"
+  loop: >-
+    {{ st_postgresql_repmgr_ssh_hostkey_replace | default([])
+    | union(st_postgresql_repmgr_ssh_hostkey_newer.results | default([])
+    | selectattr('stdout', 'defined') | selectattr('stdout') | map(attribute='item') | list) }}
 
 # A key is missing on a node that did not run yet, so a first run with serial needs a second run to complete the exchange.
 - name: "Read the postgres ssh public key of every node."

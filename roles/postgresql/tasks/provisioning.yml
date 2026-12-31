@@ -33,9 +33,9 @@
   when:
     - st_postgresql_locales.changed
     - st_postgresql_restart_on_change
-  ansible.builtin.systemd_service:
-    name: "postgresql@{{ st_postgresql_version }}-main"
-    state: restarted
+    # A stopped server loads the locales at its next start, and the role must not start a stopped former primary.
+    - st_postgresql_mode != 'repmgr' or st_postgresql_recovery_probe.rc | default(1) == 0
+  ansible.builtin.import_tasks: "restart.yml"
 
 - name: "Set the database creation state."
   ansible.builtin.set_fact:
@@ -108,6 +108,7 @@
   loop: "{{ st_postgresql_users | subelements('privs', skip_missing=true) }}"
   loop_control:
     label: "{{ item.0.name }} on {{ item.1.db }}"
+  no_log: true
 
 - name: "Grant the default table privileges."
   when:
@@ -132,3 +133,4 @@
   loop: "{{ st_postgresql_users | subelements('privs', skip_missing=true) }}"
   loop_control:
     label: "{{ item.0.name }} on {{ item.1.db }}"
+  no_log: true
