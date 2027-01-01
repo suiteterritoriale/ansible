@@ -105,7 +105,7 @@ argument_specs:
         type: "str"
         description: "Tag of the exav docker image to deploy."
         # renovate: datasource=docker depName=ghcr.io/sylvinus/exav
-        default: "0.0.3"
+        default: "0.0.4"
       st_file_scanner_exav_db_url:
         type: "str"
         description: "URL of the prebuilt `.exavdb` that exav pulls, re-checks every `EXAV_UPDATE_INTERVAL_SECS` and hot-reloads when it changes. **Required when exav is enabled**: exav ships no signature database and has no updater of its own. Build the file with the same exav version as the daemon (`exav -d /var/lib/clamav --build-db exav.exavdb`; exav 0.0.3 reads format 5 only, so a database built by 0.0.2 must be rebuilt) and publish it over HTTPS with an `ETag` or `Last-Modified` header. Basic auth as `user:pass@` works over `https://` only. Set in the compose `environment` of exav, so it overrides an `EXAV_DB_URL` line in `st_file_scanner_exav_env`."
