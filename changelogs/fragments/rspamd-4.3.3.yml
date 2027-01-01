@@ -1,2 +1,0 @@
-minor_changes:
-  - "Update docker.io/rspamd/rspamd Docker tag to v4.3.3. rspamd 4.3.3 gives the ``soft reject`` action to a message that hung workers two times in one hour, for one day. Every 10 minutes, rspamd lets one scan of this message through, and a completed scan removes the block. The messages backend holds such a message and tries it again. Set ``hang_blacklist_strikes = 0`` in ``local.d/options.inc`` to get the behavior of 4.3.2."

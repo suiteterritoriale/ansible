@@ -1,2 +1,0 @@
-security_fixes:
-  - "docs, drive, meet - Caddy no longer sends the session cookie of the user to the S3 server on ``/media/*``. The role applies this change at the next deployment. You do not need a new variable."

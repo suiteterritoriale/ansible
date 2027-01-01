@@ -928,3 +928,146 @@ releases:
     - st-cli-bootstrap-gitignore.yml
     - st-cli-oneoff-multiline-command.yml
     release_date: '2026-12-12'
+  0.9.0:
+    changes:
+      breaking_changes:
+      - The ``suitenumerique.st.hashi_vault`` lookup verifies the server with the
+        CA certificates of the operating system, not with ``certifi``. Keep them up
+        to date on a host that runs st-cli from ``pipx``. The lookup does not read
+        ``VAULT_SKIP_VERIFY`` and ``REQUESTS_CA_BUNDLE``. Use ``ansible_hashi_vault_validate_certs``,
+        and ``ansible_hashi_vault_ca_cert`` or ``VAULT_CACERT``.
+      - The collection has no dependencies, so an install does not contact ``galaxy.ansible.com``.
+        It no longer needs ``ansible.posix`` and ``containers.podman``. The ``podman``
+        role sets ``net.ipv4.ip_unprivileged_port_start`` with ``ansible.builtin``
+        tasks, and logs in to the registries with the new ``suitenumerique.st.podman_login``
+        module.
+      - meet - meet v1.42.0 requires PostgreSQL 15 or later. Upgrade the database
+        before you deploy this release. With PostgreSQL 14, the migration fails and
+        the new backend cannot use the database.
+      - 'st-cli: ``st-cli deploy`` and ``st-cli reset`` refuse a ``versions.collection``
+        release before 0.9.0, because that release needs collections from Galaxy,
+        which st-cli no longer installs. Run ``st-cli upgrade``. A branch or a commit
+        in ``versions.collection`` is still valid.'
+      - 'st-cli: the ``hashi_vault`` secret backend uses the new ``suitenumerique.st.hashi_vault``
+        lookup, and st-cli no longer installs ``community.hashi_vault``. Run ``st-cli
+        upgrade``: it replaces the old lookup name in the committed files, and lists
+        the files and the options to change by hand. Commit the changes. ``st-cli
+        deploy`` and ``st-cli reset`` refuse a tree that still contains the old name.'
+      - 'st-cli: the ``hashivault`` extra is removed, and the ``full`` extra no longer
+        installs ``hvac`` and ``certifi``. The lookup supports only the ``token``
+        auth method. It reads the token, the token file and the CA bundle from the
+        same variables and environment variables as the old lookup. The default token
+        file is ``~/.vault-token``. It sends the namespace of ``VAULT_NAMESPACE``
+        or ``ansible_hashi_vault_namespace``. A term is ``path[:field]``, with an
+        optional ``secret=`` prefix. The lookup refuses the other options in the term,
+        and the keywords that it does not know, such as ``return_format``. It follows
+        a redirect of a standby node only from HTTPS to HTTPS, to the same path. It
+        refuses a server URL without ``http://`` or ``https://``, and a token or a
+        namespace with a space or a line break.'
+      bugfixes:
+      - 'st-cli: ``st-cli reset`` installs the collection before it removes the unit.
+        Before, a ``versions.collection`` that does not exist removed the unit, and
+        the deploy then failed.'
+      minor_changes:
+      - Update dependency pyyaml to v6.0.5
+      - Update dependency suitenumerique/conversations to v0.0.32. The conversations
+        workers now also re-index the conversations and build the presentations. Deploy
+        the workers if you did not do it. The backend now refuses a logout with the
+        GET method. Deploy the frontend and the backend with the same tag, because
+        the v0.0.31 frontend uses GET.
+      - Update dependency suitenumerique/drive to v1.4.0. A Celery worker now sends
+        the invitation emails. Deploy the drive workers. If you set ``st_drive_workers_env``
+        separately, add the ``DJANGO_EMAIL_*`` variables to it. The upgrade invalidates
+        the open Collabora sessions. Ask the users to save and close their documents
+        before the deploy. The default theme is now a neutral gray. Set ``FRONTEND_THEME=dsfr-light``
+        to keep the previous theme.
+      - Update dependency suitenumerique/meet to v1.42.0
+      - Update dependency suitenumerique/transfers to v0.7.0. Only the owner of a
+        deposit space can now deactivate its deposits.
+      - Update dependency typer to v0.30.2
+      - Update docker.io/collabora/code Docker tag to v26.04.7.1.1
+      - Update docker.io/livekit/egress Docker tag to v1.16.0. The MP4 recordings
+        now use the requested audio bitrate, so their size can change.
+      - Update docker.io/livekit/livekit-server Docker tag to v1.14.1
+      - Update docker.io/rspamd/rspamd Docker tag to v4.3.3. rspamd 4.3.3 gives the
+        ``soft reject`` action to a message that hung workers two times in one hour,
+        for one day. Every 10 minutes, rspamd lets one scan of this message through,
+        and a completed scan removes the block. The messages backend holds such a
+        message and tries it again. Set ``hang_blacklist_strikes = 0`` in ``local.d/options.inc``
+        to get the behavior of 4.3.2.
+      - Update docker.io/rspamd/rspamd Docker tag to v4.3.5. rspamd reads more MIME
+        parts and adds the symbol ``CHARSET_HIDDEN_URL`` with a score of 4, which
+        is equal to the default ``st_messages_mpa_rspamd_add_header_score``. Browser
+        pages of other sites can no longer use the controller without a password.
+      - Update ghcr.io/google/cadvisor Docker tag to v0.62.0
+      - conversations - the Caddyfile of the role now serves the attachments and the
+        generated presentations on ``/media/*`` from S3. The presentations need this
+        path since v0.0.32. Run ``st-cli bootstrap conversations <env>``, or add ``CADDY_S3_PROTOCOL``,
+        ``CADDY_S3_HOST`` and ``CADDY_S3_BUCKET`` to ``st_conversations_caddy_env``
+        and ``MEDIA_BASE_URL`` to ``st_conversations_backend_env``.
+      - 'postgresql: added the ``postgresql`` role. It installs PostgreSQL from the
+        PGDG apt repository, as a standalone server or as a repmgr cluster, and it
+        can manage pgbackrest backups. The role uses the new ``suitenumerique.st.postgresql_user``,
+        ``postgresql_db``, ``postgresql_ext``, ``postgresql_privs``, and ``postgresql_pg_hba``
+        modules, so it needs no Galaxy collection. The collection also adds the ``postgresql_membership``
+        module, which grants role memberships, for example ``pg_monitor``.'
+      release_summary: 'Remove all dependencies to Ansible Galaxy following the compromission.
+
+        Added the PostgreSQL role, bumped dependencies and some minor fixes.
+
+        '
+      security_fixes:
+      - A deployment no longer downloads collections from ``galaxy.ansible.com``,
+        which was compromised in December 2026.
+      - The ``suitenumerique.st.podman_login`` module sends the registry password
+        on the standard input. ``containers.podman.podman_login`` put it in the process
+        arguments, where other users of the host could see it.
+      - docs, drive, meet - Caddy no longer sends the session cookie of the user to
+        the S3 server on ``/media/*``. The role applies this change at the next deployment.
+        You do not need a new variable.
+    fragments:
+    - conversations-media-route.yml
+    - media-session-cookie.yml
+    - postgresql-role.yml
+    - release_summary.yml
+    - remove-galaxy-dependencies.yml
+    - renovate-pr-180.yml
+    - renovate-pr-188.yml
+    - renovate-pr-189.yml
+    - renovate-pr-190.yml
+    - renovate-pr-191.yml
+    - renovate-pr-192.yml
+    - renovate-pr-193.yml
+    - renovate-pr-194.yml
+    - renovate-pr-197.yml
+    - renovate-pr-198.yml
+    - renovate-pr-199.yml
+    - rspamd-4.3.3.yml
+    modules:
+    - description: Log in to a container registry with podman.
+      name: podman_login
+      namespace: ''
+    - description: Create a PostgreSQL database.
+      name: postgresql_db
+      namespace: ''
+    - description: Create a PostgreSQL extension.
+      name: postgresql_ext
+      namespace: ''
+    - description: Grant PostgreSQL group roles to roles.
+      name: postgresql_membership
+      namespace: ''
+    - description: Make a rule present in a pg\_hba.conf file.
+      name: postgresql_pg_hba
+      namespace: ''
+    - description: Grant table privileges to a PostgreSQL role.
+      name: postgresql_privs
+      namespace: ''
+    - description: Create or update a PostgreSQL role.
+      name: postgresql_user
+      namespace: ''
+    plugins:
+      lookup:
+      - description: Read a secret from OpenBao or HashiCorp Vault with a token.
+        name: hashi_vault
+        namespace: null
+    release_date: '2027-01-01'

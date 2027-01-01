@@ -1,2 +1,0 @@
-minor_changes:
-  - "Update dependency suitenumerique/transfers to v0.7.0. Only the owner of a deposit space can now deactivate its deposits."

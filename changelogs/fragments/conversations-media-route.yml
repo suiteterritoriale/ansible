@@ -1,2 +1,0 @@
-minor_changes:
-  - "conversations - the Caddyfile of the role now serves the attachments and the generated presentations on ``/media/*`` from S3. The presentations need this path since v0.0.32. Run ``st-cli bootstrap conversations <env>``, or add ``CADDY_S3_PROTOCOL``, ``CADDY_S3_HOST`` and ``CADDY_S3_BUCKET`` to ``st_conversations_caddy_env`` and ``MEDIA_BASE_URL`` to ``st_conversations_backend_env``."

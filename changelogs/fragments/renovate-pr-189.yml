@@ -1,2 +1,0 @@
-minor_changes:
-  - "Update dependency suitenumerique/conversations to v0.0.32. The conversations workers now also re-index the conversations and build the presentations. Deploy the workers if you did not do it. The backend now refuses a logout with the GET method. Deploy the frontend and the backend with the same tag, because the v0.0.31 frontend uses GET."

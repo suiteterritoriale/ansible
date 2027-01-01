@@ -1,6 +1,6 @@
 <!-- BEGIN_ANSIBLE_DOCS -->
 # Ansible Role: suitenumerique.st.postgresql
-Version: 0.8.2
+Version: 0.9.0
 This role installs, manages and configures PostgreSQL on Debian systems, as a standalone server or as a repmgr cluster.
 
 Tags: suiteterritoriale, system, postgresql, database, repmgr, pgbackrest

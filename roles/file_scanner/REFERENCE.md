@@ -1,6 +1,6 @@
 <!-- BEGIN_ANSIBLE_DOCS -->
 # Ansible Role: suitenumerique.st.file_scanner
-Version: 0.8.2
+Version: 0.9.0
 This role deploys the file-scanner antivirus service for La Suite Territoriale applications on a rootless podman base on Debian systems.
 
 Tags: suiteterritoriale, system

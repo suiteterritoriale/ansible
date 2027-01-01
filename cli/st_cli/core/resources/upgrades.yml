@@ -67,7 +67,7 @@ flags:
     reason: "The Drive file picker needs an absolute DRIVE_BASE_URL and the Drive origin in the frontend CSP. The replay adds https:// to a scheme-less DRIVE_BASE_URL and writes TRANSFERS_FRONTEND_DRIVE_ORIGIN."
     warnings:
       - "If TRANSFERS_FRONTEND_S3_ORIGIN carries the Drive origin as a workaround, the replay keeps it. Remove it from that line in st_transfers_frontend_env once the transfers image includes fix/drive-csp-origin."
-  - version: "next"
+  - version: "0.9.0"
     apps: [conversations]
     components: [conversations]
     reason: "conversations 0.0.32 serves the generated presentations on /media/*, and Caddy needs CADDY_S3_*. The replay writes them from the S3 endpoint and bucket."
